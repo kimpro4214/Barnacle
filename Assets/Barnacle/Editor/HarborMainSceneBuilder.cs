@@ -463,11 +463,46 @@ namespace Barnacle.Editor
             eventSysGo.AddComponent<EventSystem>();
             eventSysGo.AddComponent<InputSystemUIInputModule>();
 
+            // 8.5 Quadrillion Carrots Fun Systems: 5 Drink Buff Stations + 5 Escaping Golden Hermit Crabs + 10 Hidden Figurines!
+            var funRoot = new GameObject("ShipyardFunActivities");
+            var drinkStations = new[]
+            {
+                CreateDrinkStation(funRoot.transform, "DrinkStation_Z1", new Vector3(-6.2f, 1.05f, 3.2f), "Cold Spring Water", 45f, 1.22f, 1.20f, 1.10f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, droneMat),
+                CreateDrinkStation(funRoot.transform, "DrinkStation_Z2", new Vector3(-12.5f, 1.05f, 32.5f), "Sea-Salt Lemonade", 50f, 1.28f, 1.25f, 1.15f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, ladderYellowMat),
+                CreateDrinkStation(funRoot.transform, "DrinkStation_Z3", new Vector3(-10.5f, 1.05f, 88.0f), "Dockworker Espresso", 55f, 1.35f, 1.35f, 1.18f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, cleanerBotMat),
+                CreateDrinkStation(funRoot.transform, "DrinkStation_Z4", new Vector3(-10.5f, 1.05f, 158.0f), "Kelp Energy Tonic", 60f, 1.42f, 1.45f, 1.25f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, greenBeaconMat),
+                CreateDrinkStation(funRoot.transform, "DrinkStation_Z5", new Vector3(-12.0f, 1.05f, 220.0f), "Captain's Golden Elixir", 75f, 1.50f, 1.60f, 1.32f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, goldBeaconMat)
+            };
+
+            var goldenCrabs = new[]
+            {
+                CreateGoldenHermitCrab(funRoot.transform, "GoldenCrab_Z1", new Vector3(11.5f, 1.30f, -6.0f), 0, 180, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, lifeRingRedMat),
+                CreateGoldenHermitCrab(funRoot.transform, "GoldenCrab_Z2", new Vector3(5.0f, 1.30f, 62.0f), 1, 950, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, lifeRingRedMat),
+                CreateGoldenHermitCrab(funRoot.transform, "GoldenCrab_Z3", new Vector3(18.0f, 1.30f, 102.0f), 2, 6500, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, lifeRingRedMat),
+                CreateGoldenHermitCrab(funRoot.transform, "GoldenCrab_Z4", new Vector3(18.0f, 1.30f, 192.0f), 3, 42000, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, lifeRingRedMat),
+                CreateGoldenHermitCrab(funRoot.transform, "GoldenCrab_Z5", new Vector3(26.0f, 1.30f, 245.0f), 4, 250000, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, lifeRingRedMat)
+            };
+
+            var figurines = new[]
+            {
+                CreateFigurine(funRoot.transform, "Figurine_01", new Vector3(-14.2f, 1.65f, -14.5f), "Pirate Barnacle", 120, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, lifeRingRedMat),
+                CreateFigurine(funRoot.transform, "Figurine_02", new Vector3(15.2f, 1.65f, 19.5f), "Diver Barnacle", 180, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, droneMat),
+                CreateFigurine(funRoot.transform, "Figurine_03", new Vector3(-18.5f, 1.65f, 70.0f), "Chef Barnacle", 450, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, whitePaintMat),
+                CreateFigurine(funRoot.transform, "Figurine_04", new Vector3(27.5f, 1.65f, 34.0f), "Mechanic Barnacle", 650, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, cleanerBotMat),
+                CreateFigurine(funRoot.transform, "Figurine_05", new Vector3(-2.5f, 7.85f, 132.5f), "Crane-Top Barnacle", 1800, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, ladderYellowMat),
+                CreateFigurine(funRoot.transform, "Figurine_06", new Vector3(32.5f, 1.65f, 140.0f), "Anchor Barnacle", 2600, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, steelPilingMat),
+                CreateFigurine(funRoot.transform, "Figurine_07", new Vector3(5.0f, 8.65f, 200.0f), "Submariner Barnacle", 8500, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, droneMat),
+                CreateFigurine(funRoot.transform, "Figurine_08", new Vector3(-21.5f, 1.65f, 198.0f), "Shadow Ninja Barnacle", 12000, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, ironDarkMat),
+                CreateFigurine(funRoot.transform, "Figurine_09", new Vector3(5.0f, 12.45f, 224.0f), "Cruise Captain Barnacle", 45000, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, whitePaintMat),
+                CreateFigurine(funRoot.transform, "Figurine_10", new Vector3(5.0f, 12.45f, 293.0f), "Golden King Barnacle", 120000, playerGo.transform, economy, vitals, pickupSystem, goldBeaconMat, goldBeaconMat)
+            };
+
             var hudGo = new GameObject("HarborHud");
             var hud = hudGo.AddComponent<HarborHud>();
             hud.WireReferences(barnacleField, pickupSystem, economy, vitals, toolCtrl, playerCtrl, bayDirector, merchantNpc, departureBell,
                 System.Array.Empty<DockLadderTrigger>(),
-                new[] { z1Sell, z2Sell, z3Sell, z4Sell, z5Sell });
+                new[] { z1Sell, z2Sell, z3Sell, z4Sell, z5Sell },
+                drinkStations, goldenCrabs, figurines);
 
             EditorUtility.SetDirty(barnacleField);
             EditorUtility.SetDirty(pickupSystem);
@@ -485,6 +520,101 @@ namespace Barnacle.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             return ScenePath;
+        }
+
+        private static ShipyardDrinkStation CreateDrinkStation(
+            Transform parent, string name, Vector3 pos, string drinkName, float dur, float moveM, float scrapeM, float jumpM,
+            Transform player, HarborVitalsAndBag vitals, HarborEconomyManager econ, BarnaclePickupSystem pickup,
+            Material woodMat, Material jugMat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+
+            var stand = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            stand.transform.SetParent(go.transform, false);
+            stand.transform.localPosition = new Vector3(0, 0.52f, 0);
+            stand.transform.localScale = new Vector3(0.95f, 1.04f, 0.95f);
+            stand.GetComponent<MeshRenderer>().sharedMaterial = woodMat;
+
+            var jug = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            jug.name = "DrinkJug";
+            jug.transform.SetParent(go.transform, false);
+            jug.transform.localPosition = new Vector3(0, 1.48f, 0);
+            jug.transform.localScale = new Vector3(0.62f, 0.45f, 0.62f);
+            Object.DestroyImmediate(jug.GetComponent<Collider>());
+            jug.GetComponent<MeshRenderer>().sharedMaterial = jugMat;
+
+            var st = go.AddComponent<ShipyardDrinkStation>();
+            st.WireReferences(drinkName, dur, moveM, scrapeM, jumpM, player, vitals, econ, pickup, jug.transform);
+            EditorUtility.SetDirty(st);
+            return st;
+        }
+
+        private static GoldenHermitCrab CreateGoldenHermitCrab(
+            Transform parent, string name, Vector3 pos, int zoneIdx, double reward,
+            Transform player, HarborEconomyManager econ, HarborVitalsAndBag vitals, BarnaclePickupSystem pickup,
+            Material shellGoldMat, Material clawRedMat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+
+            var vis = new GameObject("CrabVisual");
+            vis.transform.SetParent(go.transform, false);
+
+            var shell = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            shell.transform.SetParent(vis.transform, false);
+            shell.transform.localPosition = new Vector3(0, 0.25f, -0.15f);
+            shell.transform.localScale = new Vector3(0.92f, 0.72f, 1.10f);
+            Object.DestroyImmediate(shell.GetComponent<Collider>());
+            shell.GetComponent<MeshRenderer>().sharedMaterial = shellGoldMat;
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var claw = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                claw.transform.SetParent(vis.transform, false);
+                claw.transform.localPosition = new Vector3(side * 0.48f, 0.16f, 0.46f);
+                claw.transform.localScale = new Vector3(0.28f, 0.22f, 0.44f);
+                Object.DestroyImmediate(claw.GetComponent<Collider>());
+                claw.GetComponent<MeshRenderer>().sharedMaterial = clawRedMat;
+            }
+
+            var crab = go.AddComponent<GoldenHermitCrab>();
+            crab.WireReferences(zoneIdx, reward, player, econ, vitals, pickup, vis);
+            EditorUtility.SetDirty(crab);
+            return crab;
+        }
+
+        private static CollectibleFigurine CreateFigurine(
+            Transform parent, string name, Vector3 pos, string title, double bonusGold,
+            Transform player, HarborEconomyManager econ, HarborVitalsAndBag vitals, BarnaclePickupSystem pickup,
+            Material bodyMat, Material hatMat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+
+            var spin = new GameObject("FigurineSpin");
+            spin.transform.SetParent(go.transform, false);
+
+            var body = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            body.transform.SetParent(spin.transform, false);
+            body.transform.localScale = new Vector3(0.46f, 0.32f, 0.46f);
+            Object.DestroyImmediate(body.GetComponent<Collider>());
+            body.GetComponent<MeshRenderer>().sharedMaterial = bodyMat;
+
+            var hat = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            hat.transform.SetParent(spin.transform, false);
+            hat.transform.localPosition = new Vector3(0, 0.42f, 0);
+            hat.transform.localScale = new Vector3(0.54f, 0.24f, 0.54f);
+            Object.DestroyImmediate(hat.GetComponent<Collider>());
+            hat.GetComponent<MeshRenderer>().sharedMaterial = hatMat;
+
+            var fig = go.AddComponent<CollectibleFigurine>();
+            fig.WireReferences(title, bonusGold, player, econ, vitals, pickup, spin.transform);
+            EditorUtility.SetDirty(fig);
+            return fig;
         }
 
         private static DockSellHopper CreateDetailedDockSellHopper(

@@ -49,6 +49,9 @@ namespace Barnacle.UI
         [SerializeField] private DepartureBellInteractable departureBell;
         [SerializeField] private DockLadderTrigger[] dockLadders;
         [SerializeField] private DockSellHopper[] sellHoppers;
+        [SerializeField] private ShipyardDrinkStation[] drinkStations;
+        [SerializeField] private GoldenHermitCrab[] goldenCrabs;
+        [SerializeField] private CollectibleFigurine[] figurines;
 
         private ProceduralUiSpriteSet _sprites;
         private Font _font;
@@ -166,7 +169,10 @@ namespace Barnacle.UI
             DockMerchantNpc merchant,
             DepartureBellInteractable bell,
             DockLadderTrigger[] ladders,
-            DockSellHopper[] hoppers = null)
+            DockSellHopper[] hoppers = null,
+            ShipyardDrinkStation[] drinks = null,
+            GoldenHermitCrab[] crabs = null,
+            CollectibleFigurine[] figs = null)
         {
             barnacleField = field;
             pickupSystem = pickup;
@@ -179,6 +185,9 @@ namespace Barnacle.UI
             departureBell = bell;
             dockLadders = ladders;
             sellHoppers = hoppers;
+            drinkStations = drinks;
+            goldenCrabs = crabs;
+            figurines = figs;
         }
 
         private void Awake()
@@ -385,6 +394,39 @@ namespace Barnacle.UI
                         if (dockLadders[i] != null && dockLadders[i].IsPlayerInRange)
                         {
                             prompt = "Climb Ladder";
+                            break;
+                        }
+                    }
+                }
+                if (prompt == null && figurines != null)
+                {
+                    for (int i = 0; i < figurines.Length; i++)
+                    {
+                        if (figurines[i] != null && figurines[i].IsPlayerInRange)
+                        {
+                            prompt = $"Collect Secret Figurine: {figurines[i].FigurineTitle} (+10% Gold!)";
+                            break;
+                        }
+                    }
+                }
+                if (prompt == null && goldenCrabs != null)
+                {
+                    for (int i = 0; i < goldenCrabs.Length; i++)
+                    {
+                        if (goldenCrabs[i] != null && goldenCrabs[i].IsPlayerInCatchRange)
+                        {
+                            prompt = $"Catch Golden Hermit Crab! (+{BigNumberFormatter.Format(goldenCrabs[i].RewardGold)} G)";
+                            break;
+                        }
+                    }
+                }
+                if (prompt == null && drinkStations != null)
+                {
+                    for (int i = 0; i < drinkStations.Length; i++)
+                    {
+                        if (drinkStations[i] != null && drinkStations[i].IsPlayerInRange)
+                        {
+                            prompt = $"Drink {drinkStations[i].DrinkName} (Speed & Scrape Boost!)";
                             break;
                         }
                     }
