@@ -39,14 +39,14 @@ namespace Barnacle.Player
         [SerializeField] private GameObject[] tierVisuals;
         [SerializeField] private LayerMask scrapeSurfaceMask = ~0;
 
-        [Header("5 Tools — Tuned for 10-Hour Hardcore Progression!")]
+        [Header("5 Tools — Gritty Early Start -> Instant-Pop High-Volume Shredding!")]
         [SerializeField] private ToolSpec[] tiers =
         {
-            new() { ShortLabel = "Putty",  Range = 3.6f,  Radius = 0.26f, DamagePerTick = 0.48f, TickInterval = 0.30f, StrokeIntensity = 1.00f, ShakeTrauma = 0.22f },
-            new() { ShortLabel = "Wide",   Range = 4.2f,  Radius = 0.52f, DamagePerTick = 1.35f, TickInterval = 0.23f, StrokeIntensity = 1.15f, ShakeTrauma = 0.26f },
-            new() { ShortLabel = "Vacuum", Range = 8.5f,  Radius = 2.40f, DamagePerTick = 0.25f, TickInterval = 0.12f, StrokeIntensity = 0.40f, ShakeTrauma = 0.10f },
-            new() { ShortLabel = "Jet",    Range = 10.5f, Radius = 1.50f, DamagePerTick = 5.40f, TickInterval = 0.14f, StrokeIntensity = 0.65f, ShakeTrauma = 0.26f },
-            new() { ShortLabel = "Blast",  Range = 24.0f, Radius = 3.10f, DamagePerTick = 22.0f, TickInterval = 0.62f, StrokeIntensity = 1.35f, ShakeTrauma = 0.50f }
+            new() { ShortLabel = "Putty",  Range = 3.6f,  Radius = 0.26f, DamagePerTick = 0.50f, TickInterval = 0.28f, StrokeIntensity = 1.00f, ShakeTrauma = 0.22f },
+            new() { ShortLabel = "Wide",   Range = 4.4f,  Radius = 0.56f, DamagePerTick = 1.80f, TickInterval = 0.22f, StrokeIntensity = 1.15f, ShakeTrauma = 0.26f },
+            new() { ShortLabel = "Vacuum", Range = 8.8f,  Radius = 2.60f, DamagePerTick = 0.35f, TickInterval = 0.12f, StrokeIntensity = 0.40f, ShakeTrauma = 0.10f },
+            new() { ShortLabel = "Jet",    Range = 11.5f, Radius = 1.75f, DamagePerTick = 7.50f, TickInterval = 0.16f, StrokeIntensity = 0.65f, ShakeTrauma = 0.26f },
+            new() { ShortLabel = "Blast",  Range = 28.0f, Radius = 3.80f, DamagePerTick = 38.0f, TickInterval = 0.52f, StrokeIntensity = 1.35f, ShakeTrauma = 0.50f }
         };
 
         private struct BlastCanister

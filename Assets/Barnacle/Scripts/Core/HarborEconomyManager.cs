@@ -44,18 +44,18 @@ namespace Barnacle.Core
             public int MaxLevel;
         }
 
-        [Header("Worker Upgrades (Tuned for 10-Hour Incremental Curve)")]
+        [Header("Worker Upgrades (Tuned for 10-Hour High-Volume Instant-Pop Curve)")]
         [SerializeField] private StatConfig[] statConfigs =
         {
-            new() { Type = DiverStatType.ScrapePower,   Name = "Grip & Leverage",  Effect = "x1.19 Scrape Damage",       BaseCost = 95,  GrowthRate = 1.72, MaxLevel = 36 },
-            new() { Type = DiverStatType.ScrapeRadius,  Name = "Sweep Width",      Effect = "+12% Scrape & Vacuum Area", BaseCost = 140, GrowthRate = 1.66, MaxLevel = 18 },
-            new() { Type = DiverStatType.BagCapacity,   Name = "Collection Bag",   Effect = "x1.42 Max Bag Capacity",    BaseCost = 85,  GrowthRate = 1.48, MaxLevel = 24 },
+            new() { Type = DiverStatType.ScrapePower,   Name = "Grip & Leverage",  Effect = "x1.19 Scrape Damage",       BaseCost = 95,  GrowthRate = 1.68, MaxLevel = 36 },
+            new() { Type = DiverStatType.ScrapeRadius,  Name = "Sweep Width",      Effect = "+10% Scrape & Vacuum Area", BaseCost = 140, GrowthRate = 1.66, MaxLevel = 14 },
+            new() { Type = DiverStatType.BagCapacity,   Name = "Collection Bag",   Effect = "x1.48 Max Bag Capacity",    BaseCost = 85,  GrowthRate = 1.48, MaxLevel = 24 },
             new() { Type = DiverStatType.WorkBoots,     Name = "Shipyard Boots",   Effect = "+9% Walk Speed & Jump",     BaseCost = 100, GrowthRate = 1.46, MaxLevel = 16 },
             new() { Type = DiverStatType.ScoopAndValue, Name = "Gold Appraisal",   Effect = "+22% Sell Value & Scoop",   BaseCost = 150, GrowthRate = 1.66, MaxLevel = 20 }
         };
 
         [Header("5 Modeled Tools (Putty Knife -> Wide Putty -> Vacuum -> Hydro-Blaster -> Blast Launcher)")]
-        [SerializeField] private double[] toolCosts = { 0, 3600, 22000, 190000, 7500000 };
+        [SerializeField] private double[] toolCosts = { 0, 3200, 18000, 140000, 3800000 };
         [SerializeField] private string[] toolNames =
         {
             "Putty Knife",
@@ -135,8 +135,8 @@ namespace Barnacle.Core
 
         // Live Stats
         public float DamageMultiplier => Mathf.Pow(1.19f, GetStatLevel(DiverStatType.ScrapePower)) * ZonePowerBonus;
-        public float RadiusMultiplier => 1f + GetStatLevel(DiverStatType.ScrapeRadius) * 0.12f;
-        public double MaxBagCapacity => Math.Round(45.0 * Math.Pow(1.42, GetStatLevel(DiverStatType.BagCapacity)) * ZoneBagBonus);
+        public float RadiusMultiplier => 1f + GetStatLevel(DiverStatType.ScrapeRadius) * 0.10f;
+        public double MaxBagCapacity => Math.Round(45.0 * Math.Pow(1.48, GetStatLevel(DiverStatType.BagCapacity)) * ZoneBagBonus);
         public float MoveSpeedMultiplier => (1f + GetStatLevel(DiverStatType.WorkBoots) * 0.09f) * ZoneSpeedBonus * DrinkPermanentSpeedBonus;
         public float JumpMultiplier => 1f + GetStatLevel(DiverStatType.WorkBoots) * 0.05f;
         public float GoldValueMultiplier => (1f + GetStatLevel(DiverStatType.ScoopAndValue) * 0.22f) * ZoneGoldBonus * FigurineGoldBonus;
@@ -353,7 +353,7 @@ namespace Barnacle.Core
                 AutomationBotRole.Collector => collectorBotBaseCost,
                 _ => sellerBotBaseCost
             };
-            return Math.Round(baseCost * Math.Pow(5.4, zone) * Math.Pow(1.62, count));
+            return Math.Round(baseCost * Math.Pow(5.2, zone) * Math.Pow(1.60, count));
         }
 
         public bool TryBuyBot(int zone, AutomationBotRole role)

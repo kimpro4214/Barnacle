@@ -45,6 +45,7 @@ namespace Barnacle.Harbor
             public float HullDepth;
             public float HullHalfLength;
             public int VisualBarnacleCount;
+            public int CrustLayers;
             public double CountWeightPerBarnacle;
             public double GoldPerBarnacle;
             public float BarnacleHp;
@@ -574,6 +575,8 @@ namespace Barnacle.Harbor
 
             if (barnacleField == null) return;
 
+            int crustLayers = Mathf.Max(1, cfg.CrustLayers);
+
             if (_vesselSkinnedRenderers[bayIndex] != null)
             {
                 _vesselHostIds[bayIndex] = barnacleField.RegisterSkinnedMeshHost(
@@ -585,7 +588,8 @@ namespace Barnacle.Harbor
                     cfg.BarnacleHp * hpScale,
                     cfg.ScaleMin,
                     cfg.ScaleMax,
-                    seed: 4214 + bayIndex * 311 + cycle * 47);
+                    seed: 4214 + bayIndex * 311 + cycle * 47,
+                    crustLayers: crustLayers);
                 return;
             }
 
@@ -605,7 +609,8 @@ namespace Barnacle.Harbor
                 cfg.ScaleMax,
                 seed: 4214 + bayIndex * 311 + cycle * 47,
                 skipUpwardTopCap: _vesselSkipTopCap[bayIndex],
-                startMoving: false);
+                startMoving: false,
+                crustLayers: crustLayers);
 
             if (extraCount > 0)
             {
@@ -623,7 +628,8 @@ namespace Barnacle.Harbor
                         cfg.ScaleMax,
                         seed: 6214 + bayIndex * 311 + e * 97 + cycle * 47,
                         skipUpwardTopCap: _vesselSkipTopCap[bayIndex],
-                        startMoving: false);
+                        startMoving: false,
+                        crustLayers: crustLayers);
                 }
             }
 

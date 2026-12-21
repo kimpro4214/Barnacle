@@ -165,9 +165,11 @@ namespace Barnacle.Harbor
             }
             else if (bot.ActionCooldown <= 0f)
             {
-                bot.ActionCooldown = 0.72f / speedBonus;
-                float botDamage = 2.4f * Mathf.Pow(3.2f, bot.ZoneIndex) * (economy.DamageMultiplier * 0.45f);
-                int scraped = barnacleField.Scrape(bot.TargetPos, 1.25f, botDamage, economy.MaxUnlockedBayIndex, _botDropBuffer, out bool pearl);
+                bot.ActionCooldown = 0.55f / speedBonus;
+                // High-volume crisp layer popping: Scraper bots 1-hit pop layers in their assigned zone!
+                float botDamage = 6.0f * Mathf.Pow(2.2f, bot.ZoneIndex) * (economy.DamageMultiplier * 0.50f);
+                float botRadius = 1.15f + bot.ZoneIndex * 0.38f;
+                int scraped = barnacleField.Scrape(bot.TargetPos, botRadius, botDamage, economy.MaxUnlockedBayIndex, _botDropBuffer, out bool pearl);
                 if (scraped > 0)
                 {
                     pickupSystem.SpawnScrapedDrops(_botDropBuffer, pearl, playAudio: false);
