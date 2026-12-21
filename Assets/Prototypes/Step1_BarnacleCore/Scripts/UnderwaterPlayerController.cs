@@ -5,8 +5,7 @@ namespace Barnacle.Prototypes.Step1
 {
     /// <summary>
     /// 1st-person 3D underwater swimming controller using Unity's New Input System.
-    /// Low-inertia responsive swimming with Space/Ctrl vertical control, Shift boost,
-    /// subtle underwater fog transition, and trauma-based micro-shake.
+    /// Integrates with UpgradeShopManager (swim speed boost + shop pause) and DiverVitalsAndBag (barge teleport).
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class UnderwaterPlayerController : MonoBehaviour
@@ -16,7 +15,7 @@ namespace Barnacle.Prototypes.Step1
         [SerializeField] private float boostMultiplier = 1.75f;
         [SerializeField] private float verticalSpeed = 4.6f;
         [SerializeField] private float acceleration = 11.0f;
-        [SerializeField] private float waterSurfaceY = 0.35f;
+        [SerializeField] private float waterSurfaceY = 0.45f;
         [SerializeField] private float seabedMinY = -9.6f;
 
         [Header("Camera & Feel")]
@@ -38,6 +37,7 @@ namespace Barnacle.Prototypes.Step1
 
         [Header("References")]
         [SerializeField] private BarnaclePopFeedback popFeedback;
+        [SerializeField] private UpgradeShopManager shopManager;
 
         private CharacterController _controller;
         private InputAction _moveAction;
@@ -57,13 +57,15 @@ namespace Barnacle.Prototypes.Step1
         private bool _wasUnderwater = true;
 
         public bool IsUnderwater => transform.position.y < waterSurfaceY - 0.15f;
+        public bool IsBoosting { get; private set; }
         public Camera PlayerCamera => playerCamera;
 
-        public void WireReferences(Transform pivot, Camera cam, BarnaclePopFeedback feedback)
+        public void WireReferences(Transform pivot, Camera cam, BarnaclePopFeedback feedback, UpgradeShopManager shop = null)
         {
             cameraPivot = pivot;
             playerCamera = cam;
             popFeedback = feedback;
+            shopManager = shop;
         }
 
         private void Awake()
@@ -112,20 +114,37 @@ namespace Barnacle.Prototypes.Step1
 
         public void TeleportToSpawn()
         {
+            TeleportTo(_spawnPosition, _spawnRotation.eulerAngles.y);
+        }
+
+        public void TeleportTo(Vector3 targetPos, float targetYaw)
+        {
             _controller.enabled = false;
-            transform.position = _spawnPosition;
-            _yaw = _spawnRotation.eulerAngles.y;
+            transform.position = targetPos;
+            _yaw = targetYaw;
             _pitch = 4f;
             _velocity = Vector3.zero;
+            transform.rotation = Quaternion.Euler(0f, _yaw, 0f);
+            if (cameraPivot != null) cameraPivot.localRotation = Quaternion.Euler(_pitch, 0f, 0f);
             _controller.enabled = true;
         }
 
         private void Update()
         {
-            HandleCursorToggle();
-            HandleQuickReturn();
-            HandleLook();
-            HandleSwimMovement();
+            bool shopOpen = shopManager != null && shopManager.IsShopOpen;
+
+            if (!shopOpen)
+            {
+                HandleCursorToggle();
+                HandleLook();
+                HandleSwimMovement();
+            }
+            else
+            {
+                IsBoosting = false;
+                _velocity = Vector3.zero;
+            }
+
             UpdateCameraShake();
             UpdateAtmosphere();
         }
@@ -142,15 +161,6 @@ namespace Barnacle.Prototypes.Step1
             else if (Cursor.lockState != CursorLockMode.Locked && mouse != null && mouse.leftButton.wasPressedThisFrame)
             {
                 LockCursor(true);
-            }
-        }
-
-        private void HandleQuickReturn()
-        {
-            Keyboard kb = Keyboard.current;
-            if (kb != null && kb.rKey.wasPressedThisFrame)
-            {
-                TeleportToSpawn();
             }
         }
 
@@ -204,18 +214,19 @@ namespace Barnacle.Prototypes.Step1
                 verticalInput -= 1f;
             }
 
-            bool boosting = (_sprintAction != null && _sprintAction.IsPressed()) || (kb != null && kb.leftShiftKey.isPressed);
-            float speed = swimSpeed * (boosting ? boostMultiplier : 1f);
+            bool hasMove = moveInput.sqrMagnitude > 0.01f || Mathf.Abs(verticalInput) > 0.01f;
+            IsBoosting = hasMove && ((_sprintAction != null && _sprintAction.IsPressed()) || (kb != null && kb.leftShiftKey.isPressed));
 
-            // Swim along full 3D camera forward + horizontal strafe + world vertical
+            float upgradeMult = shopManager != null ? shopManager.SwimSpeedMultiplier : 1f;
+            float speed = swimSpeed * upgradeMult * (IsBoosting ? boostMultiplier : 1f);
+
             Transform basis = cameraPivot != null ? cameraPivot : transform;
             Vector3 desiredDir = basis.forward * moveInput.y + transform.right * moveInput.x;
-            Vector3 desiredVel = desiredDir * speed + Vector3.up * (verticalInput * verticalSpeed);
+            Vector3 desiredVel = desiredDir * speed + Vector3.up * (verticalInput * verticalSpeed * upgradeMult);
 
             _velocity = Vector3.Lerp(_velocity, desiredVel, 1f - Mathf.Exp(-acceleration * Time.deltaTime));
             _controller.Move(_velocity * Time.deltaTime);
 
-            // Clamp softly between seabed and water surface
             Vector3 pos = transform.position;
             if (pos.y > waterSurfaceY)
             {
@@ -248,7 +259,6 @@ namespace Barnacle.Prototypes.Step1
             float shake = _trauma * _trauma * shakeStrength;
             _shakeClock += dt * 42f;
 
-            // Subtle underwater float bob + crisp scrape trauma impulse
             float bobY = Mathf.Sin(Time.time * 1.8f) * 0.025f;
             Vector3 shakeOffset = new Vector3(
                 Mathf.Sin(_shakeClock * 1.7f) * maxShakeOffset * shake,

@@ -7,15 +7,16 @@ using UnityEngine.SceneManagement;
 namespace Barnacle.Prototypes.Step1.Editor
 {
     /// <summary>
-    /// Builds and saves the Step 1 Low-Poly Underwater Pier Prototype scene
-    /// using the user's imported Unity Asset Store URP low-poly prefabs + GPU-instanced barnacle field.
+    /// Builds and saves the Zone 1 Low-Poly Underwater Pier Prototype scene (Step 1 + Step 2 Core Loop)
+    /// using the user's imported Unity Asset Store URP low-poly prefabs + GPU-instanced barnacle field
+    /// + Barge Auto-Suction Sell Zone + Upgrade Shop Terminal.
     /// </summary>
     public static class Step1PrototypeBuilder
     {
         public const string ScenePath = "Assets/Prototypes/Step1_BarnacleCore/Step1_PierPrototype.unity";
         private const string MaterialsFolder = "Assets/Prototypes/Step1_BarnacleCore/Materials";
 
-        [MenuItem("Barnacle/Prototypes/Build Step 1 Pier Prototype Scene")]
+        [MenuItem("Barnacle/Prototypes/Build Zone 1 Pier Prototype Scene (Step 2)")]
         public static string BuildScene()
         {
             EnsureFolder("Assets/Prototypes");
@@ -45,13 +46,14 @@ namespace Barnacle.Prototypes.Step1.Editor
             Material sandMat = CreateOrUpdateUrpMaterial("M_SeabedSand", new Color(0.76f, 0.68f, 0.48f), 0.12f);
             Material woodPillarMat = CreateOrUpdateUrpMaterial("M_PierWoodPillar", new Color(0.76f, 0.44f, 0.20f), 0.18f);
             Material woodDeckMat = CreateOrUpdateUrpMaterial("M_PierWoodDeck", new Color(0.64f, 0.37f, 0.18f), 0.20f);
-            Material waterMat = CreateOrUpdateWaterMaterial("M_WaterSurface", new Color(0.12f, 0.76f, 0.82f, 0.44f));
+            Material waterMat = CreateOrUpdateTransparentMaterial("M_WaterSurface", new Color(0.12f, 0.76f, 0.82f, 0.44f), 0.85f);
+            Material beaconMat = CreateOrUpdateEmissiveMaterial("M_BargeBeaconGold", new Color(1.0f, 0.82f, 0.24f), new Color(1.0f, 0.76f, 0.18f) * 1.8f);
+            Material beamMat = CreateOrUpdateTransparentMaterial("M_BargeBeaconBeam", new Color(0.24f, 0.96f, 0.84f, 0.22f), 0.1f);
             Material barnacleMat = CreateOrUpdateBarnacleInstancedMaterial("M_BarnacleInstanced");
 
             // 3. Environment Root
             var envRoot = new GameObject("Environment");
 
-            // Seabed floor
             var seabed = GameObject.CreatePrimitive(PrimitiveType.Plane);
             seabed.name = "Seabed";
             seabed.transform.SetParent(envRoot.transform);
@@ -59,7 +61,6 @@ namespace Barnacle.Prototypes.Step1.Editor
             seabed.transform.localScale = new Vector3(22f, 1f, 22f);
             seabed.GetComponent<MeshRenderer>().sharedMaterial = sandMat;
 
-            // Translucent water surface at Y = 0 (no collider so player swims seamlessly across surface)
             var waterSurface = GameObject.CreatePrimitive(PrimitiveType.Plane);
             waterSurface.name = "WaterSurface";
             waterSurface.transform.SetParent(envRoot.transform);
@@ -68,7 +69,6 @@ namespace Barnacle.Prototypes.Step1.Editor
             Object.DestroyImmediate(waterSurface.GetComponent<Collider>());
             waterSurface.GetComponent<MeshRenderer>().sharedMaterial = waterMat;
 
-            // Underside water surface plane (visible when looking up from underwater!)
             var waterUnderside = GameObject.CreatePrimitive(PrimitiveType.Plane);
             waterUnderside.name = "WaterSurfaceUnderside";
             waterUnderside.transform.SetParent(envRoot.transform);
@@ -99,13 +99,11 @@ namespace Barnacle.Prototypes.Step1.Editor
                 pillar.name = $"PierPillar_{i + 1:00}";
                 pillar.transform.SetParent(pierRoot.transform);
                 pillar.transform.position = pillarCoords[i];
-                // Radius = 0.72m (diameter 1.44m), Cylinder height = 2 * 6.25 = 12.5m (from Y=-10 to Y=+2.5)
                 pillar.transform.localScale = new Vector3(1.44f, 6.25f, 1.44f);
                 pillar.GetComponent<MeshRenderer>().sharedMaterial = woodPillarMat;
                 pillarTransforms.Add(pillar.transform);
             }
 
-            // Wooden Pier Deck Planks above water
             var deck = GameObject.CreatePrimitive(PrimitiveType.Cube);
             deck.name = "PierDeck";
             deck.transform.SetParent(pierRoot.transform);
@@ -113,7 +111,6 @@ namespace Barnacle.Prototypes.Step1.Editor
             deck.transform.localScale = new Vector3(8.4f, 0.45f, 16.5f);
             deck.GetComponent<MeshRenderer>().sharedMaterial = woodDeckMat;
 
-            // Crossbeams underwater for authentic pier silhouette
             for (int row = 0; row < 3; row++)
             {
                 float z = 4.5f + row * 6.0f;
@@ -125,11 +122,10 @@ namespace Barnacle.Prototypes.Step1.Editor
                 beam.GetComponent<MeshRenderer>().sharedMaterial = woodDeckMat;
             }
 
-            // 5. Place Imported Owned Low-Poly URP Asset Store Prefabs!
+            // 5. Place Imported Owned Low-Poly URP Asset Store Prefabs
             var propsRoot = new GameObject("AssetStore_LowPolyProps");
             propsRoot.transform.SetParent(envRoot.transform);
 
-            // Background Harbor Port (Low Poly Mega City)
             InstantiateAssetPrefab(
                 "Assets/JC_LP_MegaCity/Prefabs/Buildings/SM_Buildings_Port_02.prefab",
                 propsRoot.transform,
@@ -138,16 +134,15 @@ namespace Barnacle.Prototypes.Step1.Editor
                 Quaternion.Euler(0f, 180f, 0f),
                 Vector3.one * 1.15f);
 
-            // Work Boat / Barge floating beside the pier (Low Poly Mega City Yacht)
+            // Work Boat / Barge positioned right beside the pier entrance for fast dive-sell loops
             InstantiateAssetPrefab(
                 "Assets/JC_LP_MegaCity/Prefabs/Vehicles/SM_Vehicles_ Yacht.prefab",
                 propsRoot.transform,
                 "WorkBoat_Barge",
-                new Vector3(-11.5f, -0.35f, 1.5f),
+                new Vector3(-9.2f, -0.35f, 1.2f),
                 Quaternion.Euler(0f, 38f, 0f),
-                Vector3.one * 1.1f);
+                Vector3.one * 1.05f);
 
-            // Pier props: Wooden Barrel & Crate (RPG Poly Pack - Lite)
             InstantiateAssetPrefab(
                 "Assets/RPGPP_LT/Prefabs/Props/Containers/rpgpp_lt_barrel_01.prefab",
                 propsRoot.transform,
@@ -164,7 +159,6 @@ namespace Barnacle.Prototypes.Step1.Editor
                 Quaternion.Euler(0f, -18f, 0f),
                 Vector3.one * 1.1f);
 
-            // Seafloor Rocks (RPG Poly Pack - Lite)
             Vector3[] rockPositions =
             {
                 new(-7.5f, -9.8f, 7.0f),
@@ -186,7 +180,36 @@ namespace Barnacle.Prototypes.Step1.Editor
                     Vector3.one * rockScales[i]);
             }
 
-            // 6. Gameplay Systems (GPU-Instanced Barnacle Field + Feedback Pool)
+            // 6. Barge Auto-Suction Sell Buoy & Underwater Beacon Beam (Step 2)
+            var sellZoneGo = new GameObject("BargeSellZone");
+            sellZoneGo.transform.position = new Vector3(-6.4f, -0.35f, 1.8f);
+
+            var beaconVisual = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            beaconVisual.name = "SellBuoyBeacon";
+            beaconVisual.transform.SetParent(sellZoneGo.transform, false);
+            beaconVisual.transform.localPosition = new Vector3(0f, 0.35f, 0f);
+            beaconVisual.transform.localScale = new Vector3(1.1f, 0.22f, 1.1f);
+            Object.DestroyImmediate(beaconVisual.GetComponent<Collider>());
+            beaconVisual.GetComponent<MeshRenderer>().sharedMaterial = beaconMat;
+
+            var underwaterBeam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            underwaterBeam.name = "UnderwaterBeaconBeam";
+            underwaterBeam.transform.SetParent(sellZoneGo.transform, false);
+            underwaterBeam.transform.localPosition = new Vector3(0f, -3.5f, 0f);
+            underwaterBeam.transform.localScale = new Vector3(2.8f, 4.0f, 2.8f);
+            Object.DestroyImmediate(underwaterBeam.GetComponent<Collider>());
+            underwaterBeam.GetComponent<MeshRenderer>().sharedMaterial = beamMat;
+
+            var receiverPoint = new GameObject("SuctionReceiverPoint");
+            receiverPoint.transform.SetParent(sellZoneGo.transform, false);
+            receiverPoint.transform.localPosition = new Vector3(-1.4f, 0.9f, -0.4f);
+
+            var bargeReturnPoint = new GameObject("BargeReturnPoint");
+            bargeReturnPoint.transform.SetParent(sellZoneGo.transform, false);
+            bargeReturnPoint.transform.localPosition = new Vector3(1.6f, 0.55f, 0.4f);
+            bargeReturnPoint.transform.rotation = Quaternion.Euler(0f, 65f, 0f);
+
+            // 7. Gameplay Systems (GPU-Instanced Barnacle Field + Feedback + Shop + Vitals)
             var systemsRoot = new GameObject("BarnacleSystems");
 
             var fieldGo = new GameObject("BarnacleField");
@@ -204,7 +227,12 @@ namespace Barnacle.Prototypes.Step1.Editor
             AudioClip waterClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Footsteps Pack Expanded/Loops/Water/Water05Jump.wav");
             popFeedback.SetWaterSplashClip(waterClip);
 
-            // 7. 1st-Person Underwater Player Rig (spawns underwater directly facing Pillar 1!)
+            var shopGo = new GameObject("UpgradeShopManager");
+            shopGo.transform.SetParent(systemsRoot.transform);
+            var shopManager = shopGo.AddComponent<UpgradeShopManager>();
+            shopManager.WireReferences(popFeedback);
+
+            // 8. 1st-Person Underwater Player Rig (spawns underwater directly facing Pillar 1)
             var playerGo = new GameObject("PlayerRig");
             playerGo.transform.position = new Vector3(-3.2f, -2.8f, 0.2f);
             playerGo.transform.rotation = Quaternion.Euler(0f, 0f, 0f);
@@ -230,14 +258,12 @@ namespace Barnacle.Prototypes.Step1.Editor
             cam.backgroundColor = new Color(0.06f, 0.34f, 0.42f);
             camGo.AddComponent<AudioListener>();
 
-            // Attach URP UniversalAdditionalCameraData if available
             var urpCamDataType = System.Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
             if (urpCamDataType != null && camGo.GetComponent(urpCamDataType) == null)
             {
                 camGo.AddComponent(urpCamDataType);
             }
 
-            // 1st-Person Tool Pivot + Imported KayKit Dagger styled as Low-Poly Scraper
             var toolPivot = new GameObject("ToolVisualPivot");
             toolPivot.transform.SetParent(camGo.transform, false);
             toolPivot.transform.localPosition = new Vector3(0.36f, -0.28f, 0.58f);
@@ -253,7 +279,6 @@ namespace Barnacle.Prototypes.Step1.Editor
 
             if (scraperModel != null)
             {
-                // Strip any colliders on first-person viewmodel so it never blocks raycasts
                 foreach (Collider col in scraperModel.GetComponentsInChildren<Collider>())
                 {
                     Object.DestroyImmediate(col);
@@ -261,18 +286,39 @@ namespace Barnacle.Prototypes.Step1.Editor
             }
 
             var playerController = playerGo.AddComponent<UnderwaterPlayerController>();
-            playerController.WireReferences(pivotGo.transform, cam, popFeedback);
+            playerController.WireReferences(pivotGo.transform, cam, popFeedback, shopManager);
+
+            var vitalsAndBag = playerGo.AddComponent<DiverVitalsAndBag>();
+            vitalsAndBag.WireReferences(playerController, shopManager, popFeedback, bargeReturnPoint.transform);
 
             var scraperTool = playerGo.AddComponent<ScraperToolController>();
-            scraperTool.WireReferences(playerController, barnacleField, popFeedback, toolPivot.transform);
+            scraperTool.WireReferences(playerController, barnacleField, popFeedback, toolPivot.transform, shopManager, vitalsAndBag);
 
             popFeedback.SetCollector(playerGo.transform);
 
+            var bargeSellZone = sellZoneGo.AddComponent<BargeSellZone>();
+            bargeSellZone.WireReferences(
+                playerGo.transform,
+                vitalsAndBag,
+                shopManager,
+                popFeedback,
+                beaconVisual.transform,
+                receiverPoint.transform);
+
             var hudGo = new GameObject("PrototypeHud");
             var hud = hudGo.AddComponent<PrototypeHud>();
-            hud.WireReferences(barnacleField, scraperTool, popFeedback);
+            hud.WireReferences(barnacleField, scraperTool, popFeedback, vitalsAndBag, shopManager, bargeSellZone);
 
-            // Save & register scene
+            // Mark all wired components dirty so Unity serializes every field cleanly
+            EditorUtility.SetDirty(barnacleField);
+            EditorUtility.SetDirty(popFeedback);
+            EditorUtility.SetDirty(shopManager);
+            EditorUtility.SetDirty(playerController);
+            EditorUtility.SetDirty(vitalsAndBag);
+            EditorUtility.SetDirty(scraperTool);
+            EditorUtility.SetDirty(bargeSellZone);
+            EditorUtility.SetDirty(hud);
+
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -320,7 +366,16 @@ namespace Barnacle.Prototypes.Step1.Editor
             return mat;
         }
 
-        private static Material CreateOrUpdateWaterMaterial(string name, Color color)
+        private static Material CreateOrUpdateEmissiveMaterial(string name, Color color, Color emission)
+        {
+            Material mat = CreateOrUpdateUrpMaterial(name, color, 0.55f);
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", emission);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material CreateOrUpdateTransparentMaterial(string name, Color color, float smoothness)
         {
             string path = $"{MaterialsFolder}/{name}.mat";
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -330,15 +385,15 @@ namespace Barnacle.Prototypes.Step1.Editor
                 mat = new Material(shader);
                 AssetDatabase.CreateAsset(mat, path);
             }
-            mat.SetFloat("_Surface", 1f); // Transparent
-            mat.SetFloat("_Blend", 0f);   // Alpha
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", 0f);
             mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
             mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
             mat.SetInt("_ZWrite", 0);
             mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             mat.SetColor("_BaseColor", color);
-            mat.SetFloat("_Smoothness", 0.85f);
+            mat.SetFloat("_Smoothness", smoothness);
             EditorUtility.SetDirty(mat);
             return mat;
         }
