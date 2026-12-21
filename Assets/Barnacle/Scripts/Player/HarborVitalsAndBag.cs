@@ -7,18 +7,15 @@ using Barnacle.Core;
 namespace Barnacle.Player
 {
     /// <summary>
-    /// Tracks diver Oxygen & Collection Bag (supports big-number count weights + pending gold).
-    /// Pickups enter the bag ONLY when physically collected via BarnaclePickupSystem!
+    /// 100% Land Shipyard Bag & Drink Buff Manager:
+    /// - NO Oxygen / Drowning stress! Pure cozy dry-dock exploration & scraping.
+    /// - STRICT Bag Capacity cap (starts at 45): once full, NO additional barnacles can be picked up
+    ///   until the player brings their haul to a Sell Bin and presses [E] for an instant one-shot sale!
+    /// - Tracks active Shipyard Drink Buffs (Move Speed, Scrape Haste, Jump Boost) from Water/Drink Stations.
     /// </summary>
     public class HarborVitalsAndBag : MonoBehaviour
     {
-        [Header("Oxygen Tuning")]
-        [SerializeField] private float baseDrainPerSec = 1.0f;
-        [SerializeField] private float boostDrainPerSec = 0.6f;
-        [SerializeField] private float surfaceRechargePerSec = 32.0f;
-        [SerializeField] private float lowOxygenThreshold = 0.22f;
-        [SerializeField] private float emergencyLossRatio = 0.15f;
-        [SerializeField] private float holdReturnDuration = 1.4f;
+        [SerializeField] private float holdReturnDuration = 1.2f;
 
         [Header("References")]
         [SerializeField] private HarborPlayerController playerController;
@@ -26,26 +23,31 @@ namespace Barnacle.Player
         [SerializeField] private BarnaclePickupSystem pickupSystem;
         [SerializeField] private Transform dockReturnPoint;
 
-        private float _beepCooldown;
         private float _bannerTimer;
         private string _bannerMessage;
         private float _bagFullNoticeCooldown;
 
-        public float CurrentOxygen { get; private set; } = 50f;
-        public float MaxOxygen => economy != null ? economy.MaxOxygen : 50f;
-        public float OxygenRatio => MaxOxygen > 0.01f ? Mathf.Clamp01(CurrentOxygen / MaxOxygen) : 1f;
-        public bool IsLowOxygen => OxygenRatio <= lowOxygenThreshold;
+        // Active temporary Drink / Water Buff
+        public string ActiveDrinkBuffName { get; private set; }
+        public float DrinkBuffRemaining { get; private set; }
+        public float DrinkBuffDuration { get; private set; } = 1f;
+        public float DrinkMoveSpeedMult => DrinkBuffRemaining > 0f ? _drinkMoveMult : 1f;
+        public float DrinkScrapeSpeedMult => DrinkBuffRemaining > 0f ? _drinkScrapeMult : 1f;
+        public float DrinkJumpMult => DrinkBuffRemaining > 0f ? _drinkJumpMult : 1f;
+        private float _drinkMoveMult = 1f;
+        private float _drinkScrapeMult = 1f;
+        private float _drinkJumpMult = 1f;
 
         public double BagCount { get; private set; }
         public double PendingGold { get; private set; }
         public double MaxBagCapacity => economy != null ? economy.MaxBagCapacity : 45.0;
+        public double RemainingBagSpace => Math.Max(0.0, MaxBagCapacity - BagCount);
         public float BagRatio => MaxBagCapacity > 0.1 ? Mathf.Clamp01((float)(BagCount / MaxBagCapacity)) : 0f;
-        public bool IsBagNearFull => BagRatio >= 0.80f;
-        public bool IsBagFull => BagCount >= MaxBagCapacity - 0.01;
+        public bool IsBagNearFull => BagRatio >= 0.85f;
+        public bool IsBagFull => BagCount >= MaxBagCapacity - 0.001;
 
         public float ReturnHoldProgress { get; private set; }
         public string ActiveBanner => _bannerTimer > 0f ? _bannerMessage : null;
-        public bool InSafeRechargeZone { get; set; }
 
         public void WireReferences(
             HarborPlayerController controller,
@@ -61,79 +63,67 @@ namespace Barnacle.Player
 
         private void Start()
         {
-            CurrentOxygen = MaxOxygen;
             if (pickupSystem != null)
             {
-                pickupSystem.ConfigureCollector(transform, TryCollectPickupIntoBag);
-            }
-            if (economy != null)
-            {
-                economy.OnUpgradesChanged += OnUpgradesChanged;
-            }
-        }
-
-        private void OnDestroy()
-        {
-            if (economy != null) economy.OnUpgradesChanged -= OnUpgradesChanged;
-        }
-
-        private void OnUpgradesChanged()
-        {
-            if (InSafeRechargeZone || (playerController != null && !playerController.IsHeadUnderwater))
-            {
-                CurrentOxygen = MaxOxygen;
+                pickupSystem.ConfigureCollector(transform, CanAcceptPickup, TryCollectPickupIntoBag);
             }
         }
 
         /// <summary>
-        /// Called by BarnaclePickupSystem when a floating barnacle physically reaches the diver.
-        /// Returns false if bag is completely full (so the pickup stays floating in water!).
+        /// Strictly blocks pulling or collecting ANY more barnacles once the bag hits capacity (e.g., 45/45)!
         /// </summary>
+        public bool CanAcceptPickup() => !IsBagFull;
+
         public bool TryCollectPickupIntoBag(double countWeight, double goldValue)
         {
             if (IsBagFull)
             {
-                if (_bagFullNoticeCooldown <= 0f)
-                {
-                    ShowBanner("Collection Net Full! Climb onto the Dock to Sell", 2.0f);
-                    _bagFullNoticeCooldown = 2.5f;
-                }
+                NotifyBagFull();
                 return false;
             }
 
-            BagCount = Math.Min(MaxBagCapacity, BagCount + Math.Max(1.0, countWeight));
+            double space = RemainingBagSpace;
+            double addedCount = Math.Min(space, Math.Max(1.0, countWeight));
+            BagCount = Math.Min(MaxBagCapacity, BagCount + addedCount);
             PendingGold += goldValue;
 
             if (IsBagFull)
             {
-                ShowBanner("Collection Net 100% Full! Return to Dock Hopper to Sell", 2.6f);
+                ShowBanner($"Bag Full ({BigNumberFormatter.Format(MaxBagCapacity)}/{BigNumberFormatter.Format(MaxBagCapacity)})! Go to Sell Bin & Press [E]!", 3.2f);
+                _bagFullNoticeCooldown = 3.0f;
             }
             return true;
         }
 
-        public double DrainBagStep(double maxItemsToDrain, out int visualSteps)
+        public void NotifyBagFull()
         {
-            visualSteps = 0;
-            if (BagCount <= 0.01) return 0;
+            if (_bagFullNoticeCooldown > 0f) return;
+            ShowBanner($"Bag Full ({BigNumberFormatter.Format(MaxBagCapacity)})! Bring haul to Sell Bin & Press [E]", 2.2f);
+            _bagFullNoticeCooldown = 2.6f;
+        }
 
-            double drained = Math.Min(BagCount, Math.Max(1.0, maxItemsToDrain));
-            double goldStep;
-            if (drained >= BagCount - 0.01)
-            {
-                goldStep = PendingGold;
-                BagCount = 0;
-                PendingGold = 0;
-            }
-            else
-            {
-                double frac = drained / BagCount;
-                goldStep = Math.Floor(PendingGold * frac);
-                BagCount = Math.Max(0, BagCount - drained);
-                PendingGold = Math.Max(0, PendingGold - goldStep);
-            }
+        /// <summary>
+        /// Instant ONE-SHOT sale when pressing [E] at any Sell Bin (no slow waiting!).
+        /// </summary>
+        public double DrainAllBagInstant(out double itemsSold, out int visualBurstCount)
+        {
+            itemsSold = BagCount;
+            double gold = PendingGold;
+            visualBurstCount = BagCount > 0.01 ? Mathf.Clamp((int)Math.Ceiling(BagCount / 3.0), 4, 18) : 0;
+            BagCount = 0;
+            PendingGold = 0;
+            return gold;
+        }
 
-            visualSteps = Mathf.Clamp((int)Math.Ceiling(drained), 1, 6);
-            return goldStep;
+        public void ApplyDrinkBuff(string buffName, float durationSeconds, float moveMult, float scrapeSpeedMult, float jumpMult)
+        {
+            ActiveDrinkBuffName = buffName;
+            DrinkBuffDuration = Mathf.Max(1f, durationSeconds);
+            DrinkBuffRemaining = durationSeconds;
+            _drinkMoveMult = moveMult;
+            _drinkScrapeMult = scrapeSpeedMult;
+            _drinkJumpMult = jumpMult;
+            ShowBanner($"{buffName} Active! ({durationSeconds:F0}s Boost)", 3.0f);
         }
 
         public void ShowBanner(string message, float duration = 2.8f)
@@ -146,6 +136,7 @@ namespace Barnacle.Player
         {
             if (_bannerTimer > 0f) _bannerTimer = Mathf.Max(0f, _bannerTimer - Time.unscaledDeltaTime);
             if (_bagFullNoticeCooldown > 0f) _bagFullNoticeCooldown = Mathf.Max(0f, _bagFullNoticeCooldown - Time.unscaledDeltaTime);
+            if (DrinkBuffRemaining > 0f) DrinkBuffRemaining = Mathf.Max(0f, DrinkBuffRemaining - Time.deltaTime);
 
             if (economy != null && (economy.IsShopOpen || economy.IsCutscenePlaying))
             {
@@ -153,51 +144,10 @@ namespace Barnacle.Player
                 return;
             }
 
-            UpdateOxygen();
-            UpdateEmergencyReturnHold();
+            UpdateQuickReturnHold();
         }
 
-        private void UpdateOxygen()
-        {
-            bool underwater = playerController != null && playerController.IsHeadUnderwater;
-            bool recharging = !underwater || InSafeRechargeZone;
-
-            if (recharging)
-            {
-                CurrentOxygen = Mathf.Min(MaxOxygen, CurrentOxygen + surfaceRechargePerSec * Time.deltaTime);
-                _beepCooldown = 0f;
-                return;
-            }
-
-            float drain = baseDrainPerSec + (playerController != null && playerController.IsBoosting ? boostDrainPerSec : 0f);
-            CurrentOxygen = Mathf.Max(0f, CurrentOxygen - drain * Time.deltaTime);
-
-            if (IsLowOxygen && CurrentOxygen > 0f)
-            {
-                _beepCooldown -= Time.deltaTime;
-                if (_beepCooldown <= 0f)
-                {
-                    if (pickupSystem != null) pickupSystem.PlayOxygenBeep(OxygenRatio);
-                    _beepCooldown = Mathf.Lerp(0.32f, 0.95f, OxygenRatio / lowOxygenThreshold);
-                }
-            }
-
-            if (CurrentOxygen <= 0f)
-            {
-                double lostGold = Math.Round(PendingGold * emergencyLossRatio);
-                BagCount = Math.Floor(BagCount * (1.0 - emergencyLossRatio));
-                PendingGold = Math.Max(0, PendingGold - lostGold);
-                CurrentOxygen = MaxOxygen;
-
-                if (playerController != null && dockReturnPoint != null)
-                {
-                    playerController.TeleportTo(dockReturnPoint.position, dockReturnPoint.eulerAngles.y);
-                }
-                ShowBanner($"Oxygen Depleted! Emergency Surface (-{BigNumberFormatter.Format(lostGold)}G undelivered haul)", 3.8f);
-            }
-        }
-
-        private void UpdateEmergencyReturnHold()
+        private void UpdateQuickReturnHold()
         {
             Keyboard kb = Keyboard.current;
             if (kb != null && kb.rKey.isPressed)
@@ -210,7 +160,7 @@ namespace Barnacle.Player
                     {
                         playerController.TeleportTo(dockReturnPoint.position, dockReturnPoint.eulerAngles.y);
                     }
-                    ShowBanner("Returned to Main Harbor Dock!", 1.8f);
+                    ShowBanner("Returned to Main Shipyard Pier!", 1.8f);
                 }
             }
             else

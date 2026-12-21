@@ -10,21 +10,22 @@ namespace Barnacle.Core
         ScrapePower,
         ScrapeRadius,
         BagCapacity,
-        OxygenTank,
-        MagnetAndFins
+        WorkBoots,
+        ScoopAndValue
     }
 
     /// <summary>
-    /// Central Steam-ready economy manager:
-    /// - Player Gold & GPS (Gold Per Second)
-    /// - Dock HQ Upgrades (Lv.1 -> Lv.5) that visually upgrade the Harbor Shack & unlock Bays 1..5!
-    /// - Diver & Tool Stat Upgrades (Cost = Base * r^n)
-    /// - 4 Tool Tiers (Tier 0: Bare Hands -> Tier 1: Rusty Scraper -> Tier 2: Wire Brush -> Tier 3: High-Pressure Water Jet)
-    /// - Per-Bay Automation Units (Cleaner Bots & Collector Drones)
+    /// Central Steam-ready economy & progression manager (Quadrillion Carrots style):
+    /// - 100%-Clear Zone Progression: clearing Zone N to 100% opens the physical Gate to Zone N+1
+    ///   AND grants a permanent Zone Mastery Stat Buff (never gated by paying gold to skip!).
+    /// - 5 Distinct Tools: Putty Scraper -> Wide Scraper -> Barnacle Vacuum -> Hydro-Jet -> Blast Cannon!
+    /// - Separate per-zone Automation Robots: Hull Scraper Bots (knock to floor) & Floor Collector Bots (scoop & sell).
+    /// - Tracks Hidden Collectible Figurines (10) & Unique Drink Station Milestones for permanent bonuses.
     /// </summary>
     public class HarborEconomyManager : MonoBehaviour
     {
-        public const int MaxDockHqLevel = 5;
+        public const int MaxZones = 5;
+        public const int TotalFigurines = 10;
 
         [Serializable]
         public struct StatConfig
@@ -37,54 +38,68 @@ namespace Barnacle.Core
             public int MaxLevel;
         }
 
-        [Header("Stat Upgrades")]
+        [Header("Worker Upgrades")]
         [SerializeField] private StatConfig[] statConfigs =
         {
-            new() { Type = DiverStatType.ScrapePower,   Name = "Grip & Power",        Effect = "+40% Scrape Damage",       BaseCost = 35, GrowthRate = 1.24, MaxLevel = 20 },
-            new() { Type = DiverStatType.ScrapeRadius,  Name = "Sweep Radius",        Effect = "+18% Scrape Radius",       BaseCost = 50, GrowthRate = 1.26, MaxLevel = 12 },
-            new() { Type = DiverStatType.BagCapacity,   Name = "Collection Net",      Effect = "x1.65 Bag Capacity",       BaseCost = 25, GrowthRate = 1.22, MaxLevel = 18 },
-            new() { Type = DiverStatType.OxygenTank,    Name = "Oxygen Tank",         Effect = "+18s Max Oxygen",          BaseCost = 35, GrowthRate = 1.20, MaxLevel = 12 },
-            new() { Type = DiverStatType.MagnetAndFins, Name = "Magnet & Dive Fins",  Effect = "+20% Pickup Range & Swim", BaseCost = 40, GrowthRate = 1.23, MaxLevel = 14 }
+            new() { Type = DiverStatType.ScrapePower,   Name = "Grip & Leverage",   Effect = "+45% Scrape Damage",         BaseCost = 30, GrowthRate = 1.24, MaxLevel = 22 },
+            new() { Type = DiverStatType.ScrapeRadius,  Name = "Sweep Width",       Effect = "+18% Scrape & Vacuum Area",  BaseCost = 45, GrowthRate = 1.26, MaxLevel = 14 },
+            new() { Type = DiverStatType.BagCapacity,   Name = "Collection Bag",    Effect = "x1.70 Max Bag Capacity",     BaseCost = 25, GrowthRate = 1.24, MaxLevel = 20 },
+            new() { Type = DiverStatType.WorkBoots,     Name = "Shipyard Boots",    Effect = "+14% Walk Speed & Jump",     BaseCost = 35, GrowthRate = 1.22, MaxLevel = 12 },
+            new() { Type = DiverStatType.ScoopAndValue, Name = "Gold Appraisal",    Effect = "+30% Sell Value & Pickup",   BaseCost = 50, GrowthRate = 1.27, MaxLevel = 16 }
         };
 
-        [Header("Tool Unlocks (0: Rounded Putty Scraper '껌칼' -> 3: Water Jet)")]
-        [SerializeField] private double[] toolCosts = { 0, 80, 420, 2200 };
-        [SerializeField] private string[] toolNames = { "Rounded Putty Scraper", "Wide Steel Scraper", "Rotary Wire Brush", "Hydro-Jet Cannon" };
+        [Header("5 Tools (Putty -> Wide -> Vacuum -> Hydro-Jet -> Blast Cannon)")]
+        [SerializeField] private double[] toolCosts = { 0, 85, 280, 1600, 9500 };
+        [SerializeField] private string[] toolNames =
+        {
+            "Rounded Putty Scraper",
+            "Wide Steel Scraper",
+            "Barnacle Vacuum",
+            "Hydro-Jet Washer",
+            "Blast Air Cannon"
+        };
         [SerializeField] private string[] toolDescs =
         {
-            "Curved steel putty blade ('껌칼') — slides right under barnacle mats.",
-            "Broad 34cm flared steel blade that peels wide cobblestone sheets.",
-            "Motorized spinning wire brush for fast heavy-duty hull stripping.",
-            "High-pressure underwater hydro-jet cannon for colossal vessels."
+            "Curved steel putty knife ('껌칼') for precision dry-dock scraping.",
+            "Broad 34cm flared hull blade that shears wide cobblestone sheets.",
+            "Dedicated heavy-duty suction vacuum! Pulls fallen floor piles fast.",
+            "High-pressure shipyard washer that strips giant hulls from afar.",
+            "Fires pressurized air canisters that blast massive crust areas & boost jumps!"
         };
 
-        [Header("Dock HQ Upgrade Costs (Unlocks Next Harbor Bay & Bigger Vessels!)")]
-        [SerializeField] private double[] dockHqUpgradeCosts = { 0, 220, 1800, 18000, 250000 };
-        [SerializeField] private string[] dockHqTierTitles =
+        [Header("Zone Mastery Rewards (Unlocked by 100% Clearing Previous Zone!)")]
+        [SerializeField] private string[] zoneMasteryRewardLabels =
         {
-            "Lv.1 Wooden Shack (Bay 1: Coastal Yacht & Pier Pilings)",
-            "Lv.2 Repair Dock (Bay 2: Harbor Freighter + Bots!)",
-            "Lv.3 Container Terminal (Bay 3: Mega Container Ship)",
-            "Lv.4 Deep-Sea Station (Bay 4: Sunken Submarine)",
-            "Lv.5 Leviathan HQ (Bay 5: Ancient Giant Whale)"
+            "+25% Permanent Scrape Power",
+            "+30% Permanent Move & Sprint Speed",
+            "+50% Permanent Bag Capacity",
+            "+40% Permanent Gold Sell Value",
+            "GRAND SHIPYARD MASTER! (All Zones Cleared!)"
         };
 
-        [Header("Automation Bots")]
-        [SerializeField] private double cleanerBotBaseCost = 180;
-        [SerializeField] private double collectorDroneBaseCost = 240;
+        [Header("Automation Robots (Scraper & Collector Purchased Separately!)")]
+        [SerializeField] private double cleanerBotBaseCost = 160;
+        [SerializeField] private double collectorDroneBaseCost = 200;
 
         [Header("References")]
         [SerializeField] private BarnaclePickupSystem pickupSystem;
 
         private int[] _statLevels;
         private bool[] _toolsUnlocked;
-        private int[] _cleanerBotsPerBay = new int[MaxDockHqLevel];
-        private int[] _collectorDronesPerBay = new int[MaxDockHqLevel];
+        private bool[] _zonesCleared = new bool[MaxZones];
+        private int[] _cleanerBotsPerZone = new int[MaxZones];
+        private int[] _collectorBotsPerZone = new int[MaxZones];
 
         public double Gold { get; private set; }
         public double LifetimeGold { get; private set; }
-        public int DockHqLevel { get; private set; } = 1; // 1..5 (MaxUnlockedBayIndex = DockHqLevel - 1)
-        public int MaxUnlockedBayIndex => DockHqLevel - 1;
+        public double LifetimeBarnaclesSold { get; private set; }
+        public int MaxUnlockedBayIndex { get; private set; } = 0; // 0..4, unlocked ONLY by clearing previous zone 100%!
+        public int DockHqLevel => MaxUnlockedBayIndex + 1;        // 1..5 for compatibility
+        public int FigurinesFound { get; private set; }
+        public int UniqueDrinksTasted { get; private set; }
+        public int CrabsCaught { get; private set; }
+        public bool IsGameCompleted => _zonesCleared[MaxZones - 1];
+
         public bool IsShopOpen { get; private set; }
         public bool IsCutscenePlaying { get; set; }
 
@@ -94,21 +109,30 @@ namespace Barnacle.Core
         public double CurrentGps { get; private set; }
 
         public event Action<int> OnToolUnlocked;
-        public event Action<int> OnDockHqUpgraded;
-        public event Action<int, bool> OnBotPurchased; // (bayIndex, isCleanerBot)
+        public event Action<int> OnZoneClearedAndNextUnlocked; // passes newly unlocked zone index (or MaxZones on grand ending)
+        public event Action<int, bool> OnBotPurchased;
         public event Action OnUpgradesChanged;
 
         public StatConfig[] StatConfigs => statConfigs;
         public int ToolCount => toolCosts.Length;
 
-        // Live multipliers
-        public float DamageMultiplier => 1f + GetStatLevel(DiverStatType.ScrapePower) * 0.40f;
+        // Permanent Mastery & Collectible Multipliers
+        public float ZonePowerBonus => _zonesCleared[0] ? 1.25f : 1.0f;
+        public float ZoneSpeedBonus => _zonesCleared[1] ? 1.30f : 1.0f;
+        public float ZoneBagBonus => _zonesCleared[2] ? 1.50f : 1.0f;
+        public float ZoneGoldBonus => _zonesCleared[3] ? 1.40f : 1.0f;
+        public float FigurineGoldBonus => 1.0f + FigurinesFound * 0.10f;
+        public float DrinkPermanentSpeedBonus => 1.0f + UniqueDrinksTasted * 0.05f;
+
+        // Live Stats
+        public float DamageMultiplier => (1f + GetStatLevel(DiverStatType.ScrapePower) * 0.45f) * ZonePowerBonus;
         public float RadiusMultiplier => 1f + GetStatLevel(DiverStatType.ScrapeRadius) * 0.18f;
-        public float MaxOxygen => 50f + GetStatLevel(DiverStatType.OxygenTank) * 18f;
-        public double MaxBagCapacity => Math.Round(45.0 * Math.Pow(1.65, GetStatLevel(DiverStatType.BagCapacity)));
-        public float SwimSpeedMultiplier => 1f + GetStatLevel(DiverStatType.MagnetAndFins) * 0.12f;
-        public float PickupRadiusMultiplier => 1f + GetStatLevel(DiverStatType.MagnetAndFins) * 0.22f;
-        public float MagnetSpeedMultiplier => 1f + GetStatLevel(DiverStatType.MagnetAndFins) * 0.18f;
+        public double MaxBagCapacity => Math.Round(45.0 * Math.Pow(1.70, GetStatLevel(DiverStatType.BagCapacity)) * ZoneBagBonus);
+        public float MoveSpeedMultiplier => (1f + GetStatLevel(DiverStatType.WorkBoots) * 0.14f) * ZoneSpeedBonus * DrinkPermanentSpeedBonus;
+        public float JumpMultiplier => 1f + GetStatLevel(DiverStatType.WorkBoots) * 0.06f;
+        public float GoldValueMultiplier => (1f + GetStatLevel(DiverStatType.ScoopAndValue) * 0.30f) * ZoneGoldBonus * FigurineGoldBonus;
+        public float PickupRadiusMultiplier => 1f + GetStatLevel(DiverStatType.ScoopAndValue) * 0.16f;
+        public float MagnetSpeedMultiplier => 1f + GetStatLevel(DiverStatType.ScoopAndValue) * 0.14f;
 
         public void WireReferences(BarnaclePickupSystem pickup) => pickupSystem = pickup;
 
@@ -116,7 +140,7 @@ namespace Barnacle.Core
         {
             _statLevels = new int[Enum.GetValues(typeof(DiverStatType)).Length];
             _toolsUnlocked = new bool[toolCosts.Length];
-            _toolsUnlocked[0] = true; // Bare Hands
+            _toolsUnlocked[0] = true; // Starter Rounded Putty Scraper ("껌칼")
         }
 
         private void Update()
@@ -156,12 +180,68 @@ namespace Barnacle.Core
             Cursor.visible = open;
         }
 
-        public void AddGold(double amount)
+        public void AddGold(double rawAmount, double barnaclesSold = 0)
+        {
+            if (rawAmount <= 0) return;
+            double finalGold = Math.Round(rawAmount * GoldValueMultiplier);
+            Gold += finalGold;
+            LifetimeGold += finalGold;
+            LifetimeBarnaclesSold += barnaclesSold;
+            _gpsAccum += finalGold;
+        }
+
+        public void AddBonusGoldFlat(double amount)
         {
             if (amount <= 0) return;
             Gold += amount;
             LifetimeGold += amount;
             _gpsAccum += amount;
+        }
+
+        public bool IsZoneCleared(int zoneIndex) => zoneIndex >= 0 && zoneIndex < MaxZones && _zonesCleared[zoneIndex];
+        public string GetZoneMasteryReward(int zoneIndex) => zoneMasteryRewardLabels[Mathf.Clamp(zoneIndex, 0, zoneMasteryRewardLabels.Length - 1)];
+
+        /// <summary>
+        /// Called automatically when a Zone reaches 100% cleared!
+        /// Grants permanent Mastery Reward and opens the physical Gate to Zone + 1 (NO gold fee!).
+        /// </summary>
+        public bool MarkZoneCleared(int zoneIndex)
+        {
+            if (zoneIndex < 0 || zoneIndex >= MaxZones || _zonesCleared[zoneIndex]) return false;
+
+            _zonesCleared[zoneIndex] = true;
+            int nextZone = zoneIndex + 1;
+            if (nextZone < MaxZones && nextZone > MaxUnlockedBayIndex)
+            {
+                MaxUnlockedBayIndex = nextZone;
+            }
+
+            if (pickupSystem != null) pickupSystem.PlayContractComplete();
+            OnZoneClearedAndNextUnlocked?.Invoke(nextZone);
+            OnUpgradesChanged?.Invoke();
+            return true;
+        }
+
+        public void RegisterFigurineFound(double bonusGold)
+        {
+            FigurinesFound = Mathf.Min(TotalFigurines, FigurinesFound + 1);
+            AddBonusGoldFlat(bonusGold);
+            if (pickupSystem != null) pickupSystem.PlayContractComplete();
+            OnUpgradesChanged?.Invoke();
+        }
+
+        public void RegisterUniqueDrinkTasted()
+        {
+            UniqueDrinksTasted++;
+            OnUpgradesChanged?.Invoke();
+        }
+
+        public void RegisterGoldenCrabCaught(double bonusGold)
+        {
+            CrabsCaught++;
+            AddBonusGoldFlat(bonusGold);
+            if (pickupSystem != null) pickupSystem.PlayContractComplete();
+            OnUpgradesChanged?.Invoke();
         }
 
         // --- Stat Upgrades ---
@@ -204,61 +284,40 @@ namespace Barnacle.Core
             return true;
         }
 
-        // --- Dock HQ Level (Unlocks Bigger Bays & Visually Upgrades the Dock Shack!) ---
-        public bool CanUpgradeDockHq => DockHqLevel < MaxDockHqLevel;
-        public double GetNextDockHqCost() => DockHqLevel < MaxDockHqLevel ? dockHqUpgradeCosts[DockHqLevel] : 0;
-        public string GetDockHqTitle(int level) => dockHqTierTitles[Mathf.Clamp(level - 1, 0, dockHqTierTitles.Length - 1)];
-
-        public bool TryUpgradeDockHq()
-        {
-            if (!CanUpgradeDockHq) return false;
-            double cost = GetNextDockHqCost();
-            if (Gold < cost) return false;
-
-            Gold -= cost;
-            DockHqLevel++;
-            if (pickupSystem != null) pickupSystem.PlayContractComplete();
-            OnDockHqUpgraded?.Invoke(DockHqLevel);
-            OnUpgradesChanged?.Invoke();
-            return true;
-        }
-
-        // --- Per-Bay Automation Bots ---
-        public int GetCleanerBots(int bay) => _cleanerBotsPerBay[Mathf.Clamp(bay, 0, MaxDockHqLevel - 1)];
-        public int GetCollectorDrones(int bay) => _collectorDronesPerBay[Mathf.Clamp(bay, 0, MaxDockHqLevel - 1)];
+        // --- Per-Zone Automation Bots (Scraper Bots & Collector Bots are SEPARATE!) ---
+        public int GetCleanerBots(int zone) => _cleanerBotsPerZone[Mathf.Clamp(zone, 0, MaxZones - 1)];
+        public int GetCollectorDrones(int zone) => _collectorBotsPerZone[Mathf.Clamp(zone, 0, MaxZones - 1)];
         public int TotalBotsDeployed()
         {
             int sum = 0;
-            for (int i = 0; i < MaxDockHqLevel; i++) sum += _cleanerBotsPerBay[i] + _collectorDronesPerBay[i];
+            for (int i = 0; i < MaxZones; i++) sum += _cleanerBotsPerZone[i] + _collectorBotsPerZone[i];
             return sum;
         }
 
-        public double GetCleanerBotCost(int bay)
+        public double GetCleanerBotCost(int zone)
         {
-            int count = GetCleanerBots(bay);
-            double bayMult = Math.Pow(4.0, bay);
-            return Math.Round(cleanerBotBaseCost * bayMult * Math.Pow(1.45, count));
+            int count = GetCleanerBots(zone);
+            return Math.Round(cleanerBotBaseCost * Math.Pow(3.5, zone) * Math.Pow(1.42, count));
         }
 
-        public double GetCollectorDroneCost(int bay)
+        public double GetCollectorDroneCost(int zone)
         {
-            int count = GetCollectorDrones(bay);
-            double bayMult = Math.Pow(4.0, bay);
-            return Math.Round(collectorDroneBaseCost * bayMult * Math.Pow(1.45, count));
+            int count = GetCollectorDrones(zone);
+            return Math.Round(collectorDroneBaseCost * Math.Pow(3.5, zone) * Math.Pow(1.42, count));
         }
 
-        public bool TryBuyBot(int bay, bool isCleanerBot)
+        public bool TryBuyBot(int zone, bool isCleanerBot)
         {
-            if (bay < 0 || bay > MaxUnlockedBayIndex) return false;
-            double cost = isCleanerBot ? GetCleanerBotCost(bay) : GetCollectorDroneCost(bay);
+            if (zone < 0 || zone > MaxUnlockedBayIndex) return false;
+            double cost = isCleanerBot ? GetCleanerBotCost(zone) : GetCollectorDroneCost(zone);
             if (Gold < cost) return false;
 
             Gold -= cost;
-            if (isCleanerBot) _cleanerBotsPerBay[bay]++;
-            else _collectorDronesPerBay[bay]++;
+            if (isCleanerBot) _cleanerBotsPerZone[zone]++;
+            else _collectorBotsPerZone[zone]++;
 
             if (pickupSystem != null) pickupSystem.PlayUpgradeSound();
-            OnBotPurchased?.Invoke(bay, isCleanerBot);
+            OnBotPurchased?.Invoke(zone, isCleanerBot);
             OnUpgradesChanged?.Invoke();
             return true;
         }
@@ -267,36 +326,24 @@ namespace Barnacle.Core
         public bool HasAffordableStat()
         {
             for (int i = 0; i < statConfigs.Length; i++)
-            {
                 if (!IsStatMaxed(i) && Gold >= GetStatCost(i)) return true;
-            }
             return false;
         }
 
         public bool HasAffordableTool()
         {
             for (int i = 0; i < toolCosts.Length; i++)
-            {
                 if (!IsToolUnlocked(i) && Gold >= toolCosts[i]) return true;
-            }
             return false;
-        }
-
-        public bool HasAffordableDockHq()
-        {
-            return CanUpgradeDockHq && Gold >= GetNextDockHqCost();
         }
 
         public bool HasAffordableBot()
         {
-            for (int b = 0; b <= MaxUnlockedBayIndex && b < MaxDockHqLevel; b++)
-            {
+            for (int b = 0; b <= MaxUnlockedBayIndex && b < MaxZones; b++)
                 if (Gold >= GetCleanerBotCost(b) || Gold >= GetCollectorDroneCost(b)) return true;
-            }
             return false;
         }
 
-        public bool HasAnyAffordableUpgrade() =>
-            HasAffordableStat() || HasAffordableTool() || HasAffordableDockHq() || HasAffordableBot();
+        public bool HasAnyAffordableUpgrade() => HasAffordableStat() || HasAffordableTool() || HasAffordableBot();
     }
 }

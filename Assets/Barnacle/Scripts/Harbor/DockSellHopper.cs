@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using Unity.Scripting.LifecycleManagement;
 using Barnacle.Barnacles;
 using Barnacle.Core;
@@ -8,16 +9,14 @@ using Barnacle.Player;
 namespace Barnacle.Harbor
 {
     /// <summary>
-    /// Auto-suction Sell Hopper (placed on the Main Harbor Dock and at each unlocked Bay's field buoy).
-    /// When the player walks/swims near, vacuums their collected bag into gold with live stream particles,
-    /// coin chimes, and oxygen refill.
+    /// Instant [E] One-Shot Sell Bin placed in every Dry-Dock Zone!
+    /// Walk up with a full bag (e.g., 45/45) and press [E] -> sells your ENTIRE haul in ONE instant golden burst!
     /// </summary>
     [AutoStaticsCleanup]
     public partial class DockSellHopper : MonoBehaviour
     {
         [SerializeField] private int requiredBayIndex = 0;
-        [SerializeField] private float sellRadius = 5.5f;
-        [SerializeField] private float sellTickInterval = 0.06f;
+        [SerializeField] private float sellRadius = 4.8f;
         [SerializeField] private Transform beaconVisual;
         [SerializeField] private Transform suctionReceiver;
 
@@ -26,13 +25,11 @@ namespace Barnacle.Harbor
         [SerializeField] private HarborEconomyManager economy;
         [SerializeField] private BarnaclePickupSystem pickupSystem;
 
-        private float _cooldown;
-        private double _batchGold;
-        private float _batchTimer;
         private Vector3 _beaconBasePos;
 
         public bool IsUnlocked => economy == null || requiredBayIndex <= economy.MaxUnlockedBayIndex;
         public bool IsPlayerInZone { get; private set; }
+        public bool CanSellNow => IsPlayerInZone && vitalsAndBag != null && vitalsAndBag.BagCount > 0.01;
         public float DistanceToPlayer { get; private set; }
         public Vector3 ReceiverPosition => suctionReceiver != null ? suctionReceiver.position : transform.position;
 
@@ -71,12 +68,14 @@ namespace Barnacle.Harbor
                 beaconVisual.gameObject.SetActive(unlocked);
                 if (unlocked)
                 {
-                    beaconVisual.localPosition = _beaconBasePos + new Vector3(0f, Mathf.Sin(Time.time * 2.5f) * 0.14f, 0f);
-                    beaconVisual.Rotate(Vector3.up, 42f * Time.deltaTime, Space.Self);
+                    bool hasLoot = vitalsAndBag != null && vitalsAndBag.BagCount > 0.01;
+                    float bob = hasLoot ? 0.22f : 0.10f;
+                    beaconVisual.localPosition = _beaconBasePos + new Vector3(0f, Mathf.Sin(Time.time * (hasLoot ? 5f : 2.2f)) * bob, 0f);
+                    beaconVisual.Rotate(Vector3.up, (hasLoot ? 95f : 38f) * Time.deltaTime, Space.Self);
                 }
             }
 
-            if (!unlocked || playerTransform == null || vitalsAndBag == null || economy == null)
+            if (!unlocked || playerTransform == null || vitalsAndBag == null || economy == null || economy.IsShopOpen || economy.IsCutscenePlaying)
             {
                 IsPlayerInZone = false;
                 return;
@@ -85,49 +84,27 @@ namespace Barnacle.Harbor
             DistanceToPlayer = Vector3.Distance(playerTransform.position, transform.position);
             IsPlayerInZone = DistanceToPlayer <= sellRadius;
 
-            if (IsPlayerInZone)
-            {
-                vitalsAndBag.InSafeRechargeZone = true;
+            if (!CanSellNow) return;
 
-                if (vitalsAndBag.BagCount > 0.01)
+            Keyboard kb = Keyboard.current;
+            if (kb != null && kb.eKey.wasPressedThisFrame)
+            {
+                double rawGold = vitalsAndBag.DrainAllBagInstant(out double itemsSold, out int burstCount);
+                if (rawGold > 0 || itemsSold > 0)
                 {
-                    _cooldown -= Time.deltaTime;
-                    if (_cooldown <= 0f)
+                    double beforeGold = economy.Gold;
+                    economy.AddGold(rawGold, itemsSold);
+                    double earnedFinal = Math.Round(economy.Gold - beforeGold);
+
+                    if (pickupSystem != null)
                     {
-                        _cooldown = sellTickInterval;
-                        double step = Math.Max(3.0, vitalsAndBag.MaxBagCapacity / 16.0);
-                        double earned = vitalsAndBag.DrainBagStep(step, out int visCount);
-
-                        if (earned > 0 || visCount > 0)
-                        {
-                            economy.AddGold(earned);
-                            _batchGold += earned;
-                            _batchTimer = 0.28f;
-
-                            if (pickupSystem != null)
-                            {
-                                pickupSystem.EmitSellStream(
-                                    playerTransform.position + Vector3.down * 0.1f,
-                                    ReceiverPosition,
-                                    visCount,
-                                    playCoinSfx: true);
-                            }
-                        }
+                        pickupSystem.EmitSellStream(
+                            playerTransform.position + Vector3.down * 0.1f,
+                            ReceiverPosition,
+                            burstCount,
+                            playCoinSfx: true);
                     }
-                }
-            }
-            else if (requiredBayIndex == 0 && vitalsAndBag.InSafeRechargeZone && DistanceToPlayer > sellRadius + 0.5f)
-            {
-                vitalsAndBag.InSafeRechargeZone = false;
-            }
-
-            if (_batchTimer > 0f)
-            {
-                _batchTimer -= Time.deltaTime;
-                if (_batchTimer <= 0f && _batchGold > 0.5)
-                {
-                    OnAnyGoldDelivered?.Invoke(Math.Round(_batchGold));
-                    _batchGold = 0;
+                    OnAnyGoldDelivered?.Invoke(earnedFinal);
                 }
             }
         }

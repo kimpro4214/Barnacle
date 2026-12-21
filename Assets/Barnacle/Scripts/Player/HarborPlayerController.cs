@@ -6,52 +6,42 @@ using Barnacle.Core;
 namespace Barnacle.Player
 {
     /// <summary>
-    /// Rock-solid 1st-person Harbor controller with seamless Swim <-> Dock Walk transition!
-    /// Fixes the prototype ramp snag by using waterline buoyancy hysteresis, gentle ramp climbing,
-    /// AND instant Dock Ladder [E] climb-up support so returning to the dock is ALWAYS effortless.
+    /// 100% Land First-Person Shipyard Controller (Quadrillion Carrots feel):
+    /// - Crisp walking, sprinting (Shift), jumping (Space), and smooth Crouch (Ctrl hold / C toggle)
+    ///   with overhead headroom check so you can crawl cleanly underneath every dry-docked keel!
+    /// - Supports Drink Speed/Jump Buffs AND Blast Cannon impulse jumping onto upper scaffolding!
+    /// - Zero underwater/oxygen friction: falling into the scenic harbor water smoothly returns you to dry land.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class HarborPlayerController : MonoBehaviour
     {
-        [Header("Swim Tuning")]
-        [SerializeField] private float swimSpeed = 7.2f;
-        [SerializeField] private float boostMultiplier = 1.80f;
-        [SerializeField] private float verticalSwimSpeed = 5.4f;
-        [SerializeField] private float swimAcceleration = 12.0f;
-        [SerializeField] private float waterSurfaceY = 0.0f;
-        [SerializeField] private float seabedMinY = -11.4f;
-
-        [Header("Dock Walk & Crouch Tuning")]
-        [SerializeField] private float walkSpeed = 6.2f;
-        [SerializeField] private float crouchWalkSpeed = 3.6f;
-        [SerializeField] private float sprintWalkMultiplier = 1.48f;
-        [SerializeField] private float gravity = -18.0f;
-        [SerializeField] private float jumpVelocity = 7.2f;
+        [Header("Shipyard Walk, Jump & Crouch")]
+        [SerializeField] private float walkSpeed = 6.8f;
+        [SerializeField] private float crouchWalkSpeed = 3.8f;
+        [SerializeField] private float sprintWalkMultiplier = 1.52f;
+        [SerializeField] private float gravity = -20.0f;
+        [SerializeField] private float jumpVelocity = 7.8f;
         [SerializeField] private float standingHeight = 1.75f;
         [SerializeField] private float crouchingHeight = 0.88f;
         [SerializeField] private float standingEyeY = 0.58f;
         [SerializeField] private float crouchingEyeY = -0.18f;
+        [SerializeField] private float waterRescueY = -2.2f;
 
         [Header("Camera & Feel")]
         [SerializeField] private Transform cameraPivot;
         [SerializeField] private Camera playerCamera;
         [SerializeField] private float mouseSensitivity = 0.14f;
         [SerializeField] private float gamepadLookSensitivity = 135f;
-        [SerializeField] private float baseFov = 85f;
+        [SerializeField] private float baseFov = 82f;
         [SerializeField, Range(0f, 1f)] private float shakeStrength = 0.65f;
         [SerializeField] private float shakeDecay = 8.5f;
         [SerializeField] private float maxShakeOffset = 0.028f;
         [SerializeField] private float maxShakeRoll = 1.1f;
 
-        [Header("Atmosphere")]
-        [SerializeField] private Color underwaterFogColor = new(0.05f, 0.34f, 0.44f, 1f);
-        [SerializeField] private float underwaterFogDensity = 0.018f;
-        [SerializeField] private Color surfaceFogColor = new(0.68f, 0.87f, 0.96f, 1f);
-        [SerializeField] private float surfaceFogDensity = 0.0022f;
-
         [Header("References")]
         [SerializeField] private BarnaclePickupSystem pickupSystem;
         [SerializeField] private HarborEconomyManager economy;
+        [SerializeField] private HarborVitalsAndBag vitalsAndBag;
 
         private CharacterController _controller;
         private InputAction _moveAction;
@@ -61,34 +51,33 @@ namespace Barnacle.Player
         private InputAction _sprintAction;
 
         private Vector3 _velocity;
+        private Vector3 _lastSafeGroundedPos;
         private float _yaw;
         private float _pitch;
         private float _trauma;
         private float _shakeClock;
         private Vector3 _pivotRestLocalPos;
-        private bool _isSwimming;
         private bool _crouchToggled;
         private float _currentHeight = 1.75f;
         private float _currentEyeY = 0.58f;
 
-        public bool IsHeadUnderwater => (cameraPivot != null ? cameraPivot.position.y : transform.position.y) < waterSurfaceY - 0.05f;
-        public bool IsSwimming => _isSwimming;
         public bool IsCrouching { get; private set; }
-        public bool IsBoosting { get; private set; }
         public bool IsControlLocked { get; set; }
         public Camera PlayerCamera => playerCamera;
 
-        public void WireReferences(Transform pivot, Camera cam, BarnaclePickupSystem pickup, HarborEconomyManager econ)
+        public void WireReferences(Transform pivot, Camera cam, BarnaclePickupSystem pickup, HarborEconomyManager econ, HarborVitalsAndBag vitals = null)
         {
             cameraPivot = pivot;
             playerCamera = cam;
             pickupSystem = pickup;
             economy = econ;
+            vitalsAndBag = vitals;
         }
 
         private void Awake()
         {
             _controller = GetComponent<CharacterController>();
+            if (vitalsAndBag == null) vitalsAndBag = GetComponent<HarborVitalsAndBag>();
             if (InputSystem.actions != null)
             {
                 _moveAction = InputSystem.actions.FindAction("Player/Move");
@@ -102,6 +91,7 @@ namespace Barnacle.Player
         private void Start()
         {
             _yaw = transform.eulerAngles.y;
+            _lastSafeGroundedPos = transform.position;
             if (cameraPivot != null)
             {
                 _pitch = cameraPivot.localEulerAngles.x;
@@ -112,14 +102,17 @@ namespace Barnacle.Player
             _currentHeight = _controller != null ? _controller.height : standingHeight;
             if (playerCamera != null) playerCamera.fieldOfView = baseFov;
 
-            _isSwimming = transform.position.y < waterSurfaceY - 0.25f;
             LockCursor(true);
-            RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.ExponentialSquared;
-            ApplyAtmosphere(IsHeadUnderwater, instant: true);
         }
 
         public void AddTrauma(float amount) => _trauma = Mathf.Clamp01(_trauma + Mathf.Max(0f, amount));
+
+        /// <summary>Supports Blast Cannon rocket-jumping & shipyard jump pads!</summary>
+        public void AddImpulse(Vector3 impulse)
+        {
+            _velocity += impulse;
+            _velocity.y = Mathf.Clamp(_velocity.y, -25f, 18f);
+        }
 
         public void TeleportTo(Vector3 targetPos, float targetYaw)
         {
@@ -131,7 +124,7 @@ namespace Barnacle.Player
             transform.rotation = Quaternion.Euler(0f, _yaw, 0f);
             if (cameraPivot != null) cameraPivot.localRotation = Quaternion.Euler(_pitch, 0f, 0f);
             _controller.enabled = true;
-            _isSwimming = targetPos.y < waterSurfaceY - 0.25f;
+            _lastSafeGroundedPos = targetPos;
         }
 
         private void Update()
@@ -146,12 +139,10 @@ namespace Barnacle.Player
             }
             else
             {
-                IsBoosting = false;
                 _velocity = Vector3.zero;
             }
 
             UpdateCameraShake();
-            UpdateAtmosphere();
         }
 
         private void HandleCursorToggle()
@@ -182,7 +173,7 @@ namespace Barnacle.Player
             }
 
             _yaw += lookDelta.x;
-            _pitch = Mathf.Clamp(_pitch - lookDelta.y, -84f, 84f);
+            _pitch = Mathf.Clamp(_pitch - lookDelta.y, -85f, 85f);
             transform.rotation = Quaternion.Euler(0f, _yaw, 0f);
             if (cameraPivot != null) cameraPivot.localRotation = Quaternion.Euler(_pitch, 0f, 0f);
         }
@@ -191,103 +182,50 @@ namespace Barnacle.Player
         {
             Vector2 moveInput = _moveAction != null ? _moveAction.ReadValue<Vector2>() : Vector2.zero;
             Keyboard kb = Keyboard.current;
-            bool jumpHeld = (_jumpAction != null && _jumpAction.IsPressed()) || (kb != null && kb.spaceKey.isPressed);
             bool jumpPressed = (_jumpAction != null && _jumpAction.WasPressedThisFrame()) || (kb != null && kb.spaceKey.wasPressedThisFrame);
             bool ctrlHeld = (_crouchAction != null && _crouchAction.IsPressed()) || (kb != null && kb.leftCtrlKey.isPressed);
-            if (!_isSwimming && kb != null && kb.cKey.wasPressedThisFrame) _crouchToggled = !_crouchToggled;
-            if (_isSwimming || jumpPressed) _crouchToggled = false;
-            bool crouchHeld = ctrlHeld || (kb != null && kb.cKey.isPressed);
+            if (kb != null && kb.cKey.wasPressedThisFrame) _crouchToggled = !_crouchToggled;
+            if (jumpPressed) _crouchToggled = false;
             bool sprintHeld = (_sprintAction != null && _sprintAction.IsPressed()) || (kb != null && kb.leftShiftKey.isPressed);
 
-            // Hysteresis prevents snagging at the waterline when swimming up the wooden ramp onto the dock!
-            bool prevSwimming = _isSwimming;
-            if (_isSwimming)
+            bool wantCrouch = ctrlHeld || _crouchToggled;
+            UpdateCrouchHeight(wantCrouch);
+
+            float econSpeed = economy != null ? economy.MoveSpeedMultiplier : 1f;
+            float drinkSpeed = vitalsAndBag != null ? vitalsAndBag.DrinkMoveSpeedMult : 1f;
+            float speed = (IsCrouching ? crouchWalkSpeed : walkSpeed * (sprintHeld ? sprintWalkMultiplier : 1f)) * econSpeed * drinkSpeed;
+
+            Vector3 horiz = transform.forward * moveInput.y + transform.right * moveInput.x;
+            if (horiz.sqrMagnitude > 1f) horiz.Normalize();
+
+            Vector3 targetHoriz = horiz * speed;
+            float accel = _controller.isGrounded ? 18f : 7f;
+            _velocity.x = Mathf.Lerp(_velocity.x, targetHoriz.x, 1f - Mathf.Exp(-accel * Time.deltaTime));
+            _velocity.z = Mathf.Lerp(_velocity.z, targetHoriz.z, 1f - Mathf.Exp(-accel * Time.deltaTime));
+
+            if (_controller.isGrounded)
             {
-                // Exit swim mode cleanly once feet/center are solidly above water OR standing on ramp above Y = 0.35
-                if (transform.position.y >= waterSurfaceY + 0.38f && _controller.isGrounded)
+                if (transform.position.y > 0.6f) _lastSafeGroundedPos = transform.position;
+                if (_velocity.y < 0f) _velocity.y = -2.4f;
+                if (jumpPressed && !IsCrouching)
                 {
-                    _isSwimming = false;
+                    float jumpMult = (economy != null ? economy.JumpMultiplier : 1f) * (vitalsAndBag != null ? vitalsAndBag.DrinkJumpMult : 1f);
+                    _velocity.y = jumpVelocity * jumpMult;
                 }
             }
             else
             {
-                // Enter swim mode when dropping into the water below Y = -0.30
-                if (transform.position.y < waterSurfaceY - 0.30f)
-                {
-                    _isSwimming = true;
-                }
+                _velocity.y += gravity * Time.deltaTime;
             }
 
-            if (_isSwimming != prevSwimming && pickupSystem != null)
+            _controller.Move(_velocity * Time.deltaTime);
+
+            // Safety rescue if the player accidentally hops off a dock edge into the scenic bay
+            if (transform.position.y < waterRescueY)
             {
-                pickupSystem.PlayWaterSplash();
-            }
-
-            if (_isSwimming)
-            {
-                IsCrouching = false;
-                UpdateCrouchHeight(wantCrouch: false);
-                float verticalInput = (jumpHeld ? 1f : 0f) - (crouchHeld ? 1f : 0f);
-                bool hasMove = moveInput.sqrMagnitude > 0.01f || Mathf.Abs(verticalInput) > 0.01f;
-                IsBoosting = hasMove && sprintHeld;
-
-                float mult = economy != null ? economy.SwimSpeedMultiplier : 1f;
-                float speed = swimSpeed * mult * (IsBoosting ? boostMultiplier : 1f);
-
-                Transform basis = cameraPivot != null ? cameraPivot : transform;
-                Vector3 desiredDir = basis.forward * moveInput.y + transform.right * moveInput.x;
-                Vector3 desiredVel = desiredDir * speed + Vector3.up * (verticalInput * verticalSwimSpeed * mult);
-
-                // Near the surface: allow smooth upward ramp climb & dolphin-hop onto dock!
-                if (transform.position.y > waterSurfaceY - 0.55f)
-                {
-                    if (jumpPressed) desiredVel.y = Mathf.Max(desiredVel.y, 7.6f);
-                    // Prevent soaring into the sky in open water (allow climbing up a solid ramp!)
-                    if (!_controller.isGrounded && transform.position.y > waterSurfaceY + 0.45f && desiredVel.y > 0f)
-                    {
-                        desiredVel.y = -2.5f;
-                    }
-                }
-
-                _velocity = Vector3.Lerp(_velocity, desiredVel, 1f - Mathf.Exp(-swimAcceleration * Time.deltaTime));
-                _controller.Move(_velocity * Time.deltaTime);
-
-                if (transform.position.y < seabedMinY)
-                {
-                    Vector3 p = transform.position;
-                    p.y = seabedMinY;
-                    _velocity.y = Mathf.Max(0f, _velocity.y);
-                    _controller.enabled = false;
-                    transform.position = p;
-                    _controller.enabled = true;
-                }
-            }
-            else
-            {
-                // Crisp grounded walking & crouching under the dry-docked boat hull!
-                bool wantCrouch = ctrlHeld || _crouchToggled;
-                UpdateCrouchHeight(wantCrouch);
-
-                IsBoosting = false;
-                float speed = IsCrouching ? crouchWalkSpeed : walkSpeed * (sprintHeld ? sprintWalkMultiplier : 1f);
-                Vector3 horiz = transform.forward * moveInput.y + transform.right * moveInput.x;
-                if (horiz.sqrMagnitude > 1f) horiz.Normalize();
-
-                Vector3 targetHoriz = horiz * speed;
-                _velocity.x = Mathf.Lerp(_velocity.x, targetHoriz.x, 1f - Mathf.Exp(-16f * Time.deltaTime));
-                _velocity.z = Mathf.Lerp(_velocity.z, targetHoriz.z, 1f - Mathf.Exp(-16f * Time.deltaTime));
-
-                if (_controller.isGrounded)
-                {
-                    if (_velocity.y < 0f) _velocity.y = -2.4f;
-                    if (jumpPressed && !IsCrouching) _velocity.y = jumpVelocity;
-                }
-                else
-                {
-                    _velocity.y += gravity * Time.deltaTime;
-                }
-
-                _controller.Move(_velocity * Time.deltaTime);
+                if (pickupSystem != null) pickupSystem.PlayWaterSplash();
+                TeleportTo(_lastSafeGroundedPos + Vector3.up * 0.4f, _yaw);
+                vitalsAndBag?.ShowBanner("Splashed into the bay — climbed right back onto the dock!", 2.0f);
             }
         }
 
@@ -295,12 +233,11 @@ namespace Barnacle.Player
         {
             if (_controller == null) return;
 
-            // Headroom check: don't uncrouch into a boat keel overhead!
             if (!wantCrouch && IsCrouching)
             {
                 Vector3 feetPos = transform.position - Vector3.up * (standingHeight * 0.5f);
                 Vector3 headProbe = feetPos + Vector3.up * (standingHeight - 0.30f);
-                if (Physics.CheckSphere(headProbe, 0.32f, ~0, QueryTriggerInteraction.Ignore))
+                if (Physics.CheckSphere(headProbe, 0.30f, ~0, QueryTriggerInteraction.Ignore))
                 {
                     wantCrouch = true;
                 }
@@ -314,7 +251,6 @@ namespace Barnacle.Player
             _currentHeight = Mathf.Lerp(_currentHeight, targetH, lerp);
             _currentEyeY = Mathf.Lerp(_currentEyeY, targetEye, lerp);
 
-            // Shift CharacterController.center.y downward as height shrinks so feet remain planted on the dock!
             _controller.height = _currentHeight;
             _controller.center = new Vector3(0f, -(standingHeight - _currentHeight) * 0.5f, 0f);
             _pivotRestLocalPos.y = _currentEyeY;
@@ -329,39 +265,13 @@ namespace Barnacle.Player
             float shake = _trauma * _trauma * shakeStrength;
             _shakeClock += dt * 42f;
 
-            float bobY = _isSwimming ? Mathf.Sin(Time.time * 1.8f) * 0.022f : 0f;
             Vector3 offset = new Vector3(
                 Mathf.Sin(_shakeClock * 1.7f) * maxShakeOffset * shake,
-                Mathf.Sin(_shakeClock * 2.3f) * maxShakeOffset * shake + bobY,
+                Mathf.Sin(_shakeClock * 2.3f) * maxShakeOffset * shake,
                 0f);
 
             cameraPivot.localPosition = _pivotRestLocalPos + offset;
             cameraPivot.localRotation = Quaternion.Euler(_pitch, 0f, Mathf.Sin(_shakeClock * 1.3f) * maxShakeRoll * shake);
-        }
-
-        private void UpdateAtmosphere()
-        {
-            float camY = playerCamera != null ? playerCamera.transform.position.y : transform.position.y;
-            ApplyAtmosphere(camY < waterSurfaceY - 0.05f, instant: false);
-        }
-
-        private void ApplyAtmosphere(bool underwater, bool instant)
-        {
-            Color targetColor = underwater ? underwaterFogColor : surfaceFogColor;
-            float targetDensity = underwater ? underwaterFogDensity : surfaceFogDensity;
-
-            if (instant)
-            {
-                RenderSettings.fogColor = targetColor;
-                RenderSettings.fogDensity = targetDensity;
-                if (playerCamera != null) playerCamera.backgroundColor = targetColor;
-                return;
-            }
-
-            float t = 1f - Mathf.Exp(-9f * Time.deltaTime);
-            RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, targetColor, t);
-            RenderSettings.fogDensity = Mathf.Lerp(RenderSettings.fogDensity, targetDensity, t);
-            if (playerCamera != null) playerCamera.backgroundColor = RenderSettings.fogColor;
         }
 
         private static void LockCursor(bool locked)

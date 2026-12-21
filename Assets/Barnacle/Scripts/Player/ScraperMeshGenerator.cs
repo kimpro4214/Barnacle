@@ -80,6 +80,76 @@ namespace Barnacle.Player
             return root;
         }
 
+        public static GameObject CreateVacuumTool(Transform parent, Material bodyMat, Material metalMat, Material glowMat)
+        {
+            var root = new GameObject("IndustrialBarnacleVacuum");
+            root.transform.SetParent(parent, false);
+
+            var tank = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            tank.transform.SetParent(root.transform, false);
+            tank.transform.localPosition = new Vector3(0f, -0.02f, -0.04f);
+            tank.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            tank.transform.localScale = new Vector3(0.14f, 0.16f, 0.14f);
+            Object.DestroyImmediate(tank.GetComponent<Collider>());
+            tank.GetComponent<MeshRenderer>().sharedMaterial = bodyMat;
+
+            var tube = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            tube.transform.SetParent(root.transform, false);
+            tube.transform.localPosition = new Vector3(0f, 0.0f, 0.22f);
+            tube.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            tube.transform.localScale = new Vector3(0.068f, 0.17f, 0.068f);
+            Object.DestroyImmediate(tube.GetComponent<Collider>());
+            tube.GetComponent<MeshRenderer>().sharedMaterial = metalMat;
+
+            var funnel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            funnel.transform.SetParent(root.transform, false);
+            funnel.transform.localPosition = new Vector3(0f, 0.0f, 0.41f);
+            funnel.transform.localScale = new Vector3(0.22f, 0.08f, 0.09f);
+            Object.DestroyImmediate(funnel.GetComponent<Collider>());
+            funnel.GetComponent<MeshRenderer>().sharedMaterial = glowMat;
+
+            return root;
+        }
+
+        public static GameObject CreateBlastCannonTool(Transform parent, Material bodyMat, Material metalMat, Material glowMat)
+        {
+            var root = new GameObject("CompressedAirBlastCannon");
+            root.transform.SetParent(parent, false);
+
+            var housing = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            housing.transform.SetParent(root.transform, false);
+            housing.transform.localPosition = new Vector3(0f, 0.0f, -0.02f);
+            housing.transform.localScale = new Vector3(0.15f, 0.16f, 0.34f);
+            Object.DestroyImmediate(housing.GetComponent<Collider>());
+            housing.GetComponent<MeshRenderer>().sharedMaterial = bodyMat;
+
+            var drum = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            drum.transform.SetParent(root.transform, false);
+            drum.transform.localPosition = new Vector3(0f, -0.08f, 0.04f);
+            drum.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            drum.transform.localScale = new Vector3(0.14f, 0.09f, 0.14f);
+            Object.DestroyImmediate(drum.GetComponent<Collider>());
+            drum.GetComponent<MeshRenderer>().sharedMaterial = metalMat;
+
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            barrel.transform.SetParent(root.transform, false);
+            barrel.transform.localPosition = new Vector3(0f, 0.02f, 0.28f);
+            barrel.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            barrel.transform.localScale = new Vector3(0.11f, 0.18f, 0.11f);
+            Object.DestroyImmediate(barrel.GetComponent<Collider>());
+            barrel.GetComponent<MeshRenderer>().sharedMaterial = metalMat;
+
+            var muzzle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            muzzle.transform.SetParent(root.transform, false);
+            muzzle.transform.localPosition = new Vector3(0f, 0.02f, 0.46f);
+            muzzle.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            muzzle.transform.localScale = new Vector3(0.135f, 0.035f, 0.135f);
+            Object.DestroyImmediate(muzzle.GetComponent<Collider>());
+            muzzle.GetComponent<MeshRenderer>().sharedMaterial = glowMat;
+
+            return root;
+        }
+
         public static GameObject CreateWaterJetTool(Transform parent, Material bodyMat, Material metalMat, Material glowMat)
         {
             var root = new GameObject("HydroJetCannon");

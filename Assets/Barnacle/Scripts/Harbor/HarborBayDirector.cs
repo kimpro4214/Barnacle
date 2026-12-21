@@ -147,26 +147,29 @@ namespace Barnacle.Harbor
             }
 
             UpdateBuoyBarriers();
-            if (economy != null) economy.OnDockHqUpgraded += HandleDockHqUpgraded;
+            if (economy != null) economy.OnZoneClearedAndNextUnlocked += HandleZoneUnlocked;
 
             if (vitalsAndBag != null)
             {
-                vitalsAndBag.ShowBanner("Dry-Dock Ready!  LMB Scrape · [Ctrl / C] Crouch · [Tab] Upgrades", 5.5f);
+                vitalsAndBag.ShowBanner("Dry-Dock Shipyard Ready!  LMB Scrape · [Ctrl/C] Crouch · [E] Sell Bin · [Tab] Shop", 5.5f);
             }
         }
 
         private void OnDestroy()
         {
-            if (economy != null) economy.OnDockHqUpgraded -= HandleDockHqUpgraded;
+            if (economy != null) economy.OnZoneClearedAndNextUnlocked -= HandleZoneUnlocked;
         }
 
-        private void HandleDockHqUpgraded(int newLevel)
+        private void HandleZoneUnlocked(int newlyUnlockedZone)
         {
             UpdateBuoyBarriers();
-            int unlockedBay = newLevel - 1;
-            if (unlockedBay >= 0 && unlockedBay < bays.Length)
+            if (newlyUnlockedZone >= 0 && newlyUnlockedZone < bays.Length)
             {
-                StartCoroutine(PlayZoneUnlockReveal(unlockedBay));
+                StartCoroutine(PlayZoneUnlockReveal(newlyUnlockedZone));
+            }
+            else if (newlyUnlockedZone >= bays.Length)
+            {
+                StartCoroutine(PlayGrandEndingCelebration());
             }
         }
 
@@ -318,11 +321,17 @@ namespace Barnacle.Harbor
                 if (st.IsCleared)
                 {
                     _clearedBannerShown[i] = true;
-                    if (pickupSystem != null) pickupSystem.PlayContractComplete();
+                    double bonus = bays[i].ClearBonusGold;
+                    if (economy != null)
+                    {
+                        economy.AddBonusGoldFlat(bonus);
+                        economy.MarkZoneCleared(i);
+                    }
                     if (vitalsAndBag != null)
                     {
+                        string reward = economy != null ? economy.GetZoneMasteryReward(i) : "";
                         vitalsAndBag.ShowBanner(
-                            $"{GetBayVesselName(i)} 100% CLEAN! Sell Haul & Ring [E] Harbor Bell for Bonus + Next Tier!",
+                            $"{GetBayVesselName(i)} 100% CLEAN! +{BigNumberFormatter.Format(bonus)}G · {reward}",
                             5.5f);
                     }
                 }
@@ -375,13 +384,50 @@ namespace Barnacle.Harbor
             SetCutsceneMode(true, camStart);
             if (cutsceneLookTarget != null) cutsceneLookTarget.position = cfg.DockedPosition + Vector3.up * 2.2f;
 
-            CutsceneHeadline = $"HARBOR HQ LV.{economy.DockHqLevel} — {cfg.BayName.ToUpper()} OPEN!";
-            CutsceneSubtitle = $"{cfg.VesselName} ({BigNumberFormatter.Format(cfg.VisualBarnacleCount * cfg.CountWeightPerBarnacle)} Barnacles) · Buoy Gate Cleared!";
+            CutsceneHeadline = $"ZONE {bayIndex + 1} GATE OPENED — {cfg.BayName.ToUpper()}!";
+            CutsceneSubtitle = $"{cfg.VesselName} ({BigNumberFormatter.Format(cfg.VisualBarnacleCount * cfg.CountWeightPerBarnacle)} Barnacles) · Permanent Mastery Buff Unlocked!";
 
             if (pickupSystem != null) pickupSystem.PlayShipFoghorn(cfg.FoghornPitch);
 
             float t = 0f;
-            const float dur = 2.4f;
+            const float dur = 2.6f;
+            while (t < dur && !_skipRequested)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.SmoothStep(0f, 1f, t / dur);
+                if (cutsceneCinemachineCam != null)
+                {
+                    cutsceneCinemachineCam.transform.position = Vector3.Lerp(camStart, camEnd, u);
+                }
+                yield return null;
+            }
+
+            SetCutsceneMode(false, Vector3.zero);
+            _isCutscenePlaying = false;
+        }
+
+        private IEnumerator PlayGrandEndingCelebration()
+        {
+            _isCutscenePlaying = true;
+            _skipRequested = false;
+            BayConfig finalCfg = bays[bays.Length - 1];
+
+            Vector3 camStart = finalCfg.DockedPosition + new Vector3(-36f, 24f, -34f);
+            Vector3 camEnd = finalCfg.DockedPosition + new Vector3(36f, 26f, -34f);
+            SetCutsceneMode(true, camStart);
+            if (cutsceneLookTarget != null) cutsceneLookTarget.position = finalCfg.DockedPosition + Vector3.up * 8.0f;
+
+            CutsceneHeadline = "GRAND SHIPYARD MASTER — ALL 5 DRY-DOCK ZONES 100% CLEAN!";
+            CutsceneSubtitle = $"Total Barnacles Sold: {BigNumberFormatter.Format(economy != null ? economy.LifetimeBarnaclesSold : 0)} · Figurines: {(economy != null ? economy.FigurinesFound : 0)}/{HarborEconomyManager.TotalFigurines}";
+
+            if (pickupSystem != null)
+            {
+                pickupSystem.PlayContractComplete();
+                pickupSystem.PlayShipFoghorn(0.55f);
+            }
+
+            float t = 0f;
+            const float dur = 5.0f;
             while (t < dur && !_skipRequested)
             {
                 t += Time.deltaTime;

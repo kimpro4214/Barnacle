@@ -282,11 +282,11 @@ namespace Barnacle.Harbor
             else if (bot.ActionCooldown <= 0f)
             {
                 bot.ActionCooldown = 0.28f;
-                int scooped = pickupSystem.CollectPickupsNearPoint(bot.Transform.position, 4.5f, 10, out double gold, out Vector3 lastPos);
+                int scooped = pickupSystem.CollectPickupsNearPoint(bot.Transform.position, 5.2f, 12, out double gold, out double items, out Vector3 lastPos);
                 if (scooped > 0)
                 {
-                    economy.AddGold(gold);
-                    pickupSystem.EmitSellStream(lastPos, sellReceiver, Mathf.Min(scooped, 3), playCoinSfx: false);
+                    economy.AddGold(gold, items);
+                    pickupSystem.EmitSellStream(lastPos, sellReceiver, Mathf.Min(scooped, 4), playCoinSfx: false);
                 }
                 bot.HasTarget = false;
             }

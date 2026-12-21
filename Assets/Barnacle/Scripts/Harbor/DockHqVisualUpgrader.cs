@@ -33,14 +33,19 @@ namespace Barnacle.Harbor
         {
             if (economy != null)
             {
-                economy.OnDockHqUpgraded += ApplyVisualLevel;
+                economy.OnZoneClearedAndNextUnlocked += HandleZoneUnlocked;
                 ApplyVisualLevel(economy.DockHqLevel);
             }
         }
 
         private void OnDestroy()
         {
-            if (economy != null) economy.OnDockHqUpgraded -= ApplyVisualLevel;
+            if (economy != null) economy.OnZoneClearedAndNextUnlocked -= HandleZoneUnlocked;
+        }
+
+        private void HandleZoneUnlocked(int _)
+        {
+            if (economy != null) ApplyVisualLevel(economy.DockHqLevel);
         }
 
         private void ApplyVisualLevel(int level)

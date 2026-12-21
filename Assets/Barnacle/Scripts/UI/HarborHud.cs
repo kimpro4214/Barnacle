@@ -35,8 +35,8 @@ namespace Barnacle.UI
         private static readonly Color ColDarkPill = new(0.145f, 0.133f, 0.122f, 0.84f);
         private static readonly Color ColShadow = new(0.08f, 0.06f, 0.04f, 0.22f);
 
-        private static readonly string[] StatShortTags = { "PWR", "SWP", "NET", "O2", "FIN" };
-        private static readonly string[] ToolShortTags = { "PTY", "WDE", "BRS", "JET" };
+        private static readonly string[] StatShortTags = { "PWR", "SWP", "BAG", "SPD", "VAL" };
+        private static readonly string[] ToolShortTags = { "PTY", "WDE", "VAC", "JET", "BLT" };
 
         [SerializeField] private BarnacleClusterField barnacleField;
         [SerializeField] private BarnaclePickupSystem pickupSystem;
@@ -48,6 +48,7 @@ namespace Barnacle.UI
         [SerializeField] private DockMerchantNpc merchantNpc;
         [SerializeField] private DepartureBellInteractable departureBell;
         [SerializeField] private DockLadderTrigger[] dockLadders;
+        [SerializeField] private DockSellHopper[] sellHoppers;
 
         private ProceduralUiSpriteSet _sprites;
         private Font _font;
@@ -164,7 +165,8 @@ namespace Barnacle.UI
             HarborBayDirector director,
             DockMerchantNpc merchant,
             DepartureBellInteractable bell,
-            DockLadderTrigger[] ladders)
+            DockLadderTrigger[] ladders,
+            DockSellHopper[] hoppers = null)
         {
             barnacleField = field;
             pickupSystem = pickup;
@@ -176,6 +178,7 @@ namespace Barnacle.UI
             merchantNpc = merchant;
             departureBell = bell;
             dockLadders = ladders;
+            sellHoppers = hoppers;
         }
 
         private void Awake()
@@ -285,9 +288,10 @@ namespace Barnacle.UI
 
             int hqLv = economy != null ? economy.DockHqLevel : 1;
             int bots = economy != null ? economy.TotalBotsDeployed() : 0;
+            int figs = economy != null ? economy.FigurinesFound : 0;
             int loose = pickupSystem != null ? pickupSystem.ActiveFloatingCount : 0;
-            string extra = bots > 0 ? $"   ·   Bots: {bots}" : (loose > 0 ? $"   ·   Loose: {loose}" : "");
-            _hqMiniText.text = $"Harbor HQ Lv.{hqLv}{extra}";
+            string extra = figs > 0 ? $"  ·  Figs {figs}/{HarborEconomyManager.TotalFigurines}" : (bots > 0 ? $"  ·  Bots {bots}" : (loose > 0 ? $"  ·  Floor {loose}" : ""));
+            _hqMiniText.text = $"Zones {hqLv}/{HarborEconomyManager.MaxZones}{extra}";
         }
 
         private void UpdateTopRightGoldAndUpgrade()
@@ -315,16 +319,16 @@ namespace Barnacle.UI
             {
                 _bagFill.fillAmount = vitalsAndBag.BagRatio;
                 _bagFill.color = vitalsAndBag.IsBagFull ? ColRedDot : ColOrange;
-                string pend = vitalsAndBag.PendingGold > 0 ? $" (+{BigNumberFormatter.Format(vitalsAndBag.PendingGold)}G)" : "";
+                string pend = vitalsAndBag.PendingGold > 0 ? $" (+{BigNumberFormatter.Format(Math.Round(vitalsAndBag.PendingGold * (economy != null ? economy.GoldValueMultiplier : 1f)))}G)" : "";
                 _bagValueText.text = $"{BigNumberFormatter.Format(vitalsAndBag.BagCount)} / {BigNumberFormatter.Format(vitalsAndBag.MaxBagCapacity)}{pend}";
 
-                bool showO2 = vitalsAndBag.OxygenRatio < 0.99f;
-                if (_o2CardObj.activeSelf != showO2) _o2CardObj.SetActive(showO2);
-                if (showO2)
+                bool showDrink = vitalsAndBag.DrinkBuffRemaining > 0.05f;
+                if (_o2CardObj.activeSelf != showDrink) _o2CardObj.SetActive(showDrink);
+                if (showDrink)
                 {
-                    _o2Fill.fillAmount = vitalsAndBag.OxygenRatio;
-                    _o2Fill.color = vitalsAndBag.IsLowOxygen ? ColRedDot : ColCyan;
-                    _o2ValueText.text = $"O2  {vitalsAndBag.CurrentOxygen:F0} / {vitalsAndBag.MaxOxygen:F0}s";
+                    _o2Fill.fillAmount = Mathf.Clamp01(vitalsAndBag.DrinkBuffRemaining / vitalsAndBag.DrinkBuffDuration);
+                    _o2Fill.color = ColTeal;
+                    _o2ValueText.text = $"{vitalsAndBag.ActiveDrinkBuffName}  {vitalsAndBag.DrinkBuffRemaining:F0}s";
                 }
             }
 
@@ -358,25 +362,37 @@ namespace Barnacle.UI
             _aimHpObj.SetActive(aiming);
             if (aiming) _aimHpFill.fillAmount = toolController.AimedBarnacleHp01;
 
-            // Context Prompt Pill
+            // Context Prompt Pill ([E] Sell All / Merchant / Bell / Ladder)
             string prompt = null;
             if (!shopOpen)
             {
-                if (dockLadders != null)
+                if (sellHoppers != null && vitalsAndBag != null)
+                {
+                    for (int i = 0; i < sellHoppers.Length; i++)
+                    {
+                        if (sellHoppers[i] != null && sellHoppers[i].CanSellNow)
+                        {
+                            double estGold = Math.Round(vitalsAndBag.PendingGold * (economy != null ? economy.GoldValueMultiplier : 1f));
+                            prompt = $"Sell All {BigNumberFormatter.Format(vitalsAndBag.BagCount)} Barnacles  (+{BigNumberFormatter.Format(estGold)} G)";
+                            break;
+                        }
+                    }
+                }
+                if (prompt == null && dockLadders != null)
                 {
                     for (int i = 0; i < dockLadders.Length; i++)
                     {
                         if (dockLadders[i] != null && dockLadders[i].IsPlayerInRange)
                         {
-                            prompt = "Climb Ladder onto Harbor Dock";
+                            prompt = "Climb Ladder";
                             break;
                         }
                     }
                 }
                 if (prompt == null && departureBell != null && departureBell.IsPlayerInRange)
-                    prompt = "Ring Harbor Bell — Claim Bonus & Next Barnacle Tier";
+                    prompt = "Ring Harbor Bell — Respawn Richer Barnacle Tier";
                 else if (prompt == null && merchantNpc != null && merchantNpc.IsPlayerInRange)
-                    prompt = "Harbor Mechanic — Upgrades, HQ & Robots";
+                    prompt = "Shipyard Mechanic — Upgrades, Tools & Robots";
             }
 
             bool hasPrompt = !string.IsNullOrEmpty(prompt);
@@ -454,10 +470,10 @@ namespace Barnacle.UI
             if (economy == null) return 0;
             return _shopTab switch
             {
-                0 => economy.StatConfigs.Length,         // 5 Diver Stats
-                1 => economy.ToolCount,                  // 4 Tools
-                2 => HarborEconomyManager.MaxDockHqLevel,// 5 Bays / Dock HQ Tiers
-                3 => 6,                                  // 3 Unlocked/Next Bays x (Cleaner + Collector) -> up to 6 or 8
+                0 => economy.StatConfigs.Length,         // 5 Worker Stats
+                1 => economy.ToolCount,                  // 5 Tools
+                2 => HarborEconomyManager.MaxZones,      // 5 Dry-Dock Zones & Mastery Rewards
+                3 => 6,
                 _ => 0
             };
         }
@@ -466,12 +482,12 @@ namespace Barnacle.UI
         {
             if (economy == null) return;
 
-            string[] tabTitles = { "Player Upgrades", "Scraping Tools", "Harbor HQ & Bays", "Automation Robots" };
+            string[] tabTitles = { "Worker Upgrades", "Shipyard Tools", "Dry-Dock Zones", "Automation Robots" };
             bool[] tabDots =
             {
                 economy.HasAffordableStat(),
                 economy.HasAffordableTool(),
-                economy.HasAffordableDockHq(),
+                false,
                 economy.HasAffordableBot()
             };
 
@@ -552,21 +568,19 @@ namespace Barnacle.UI
             }
             else if (_shopTab == 2)
             {
-                // Dock HQ & 5 Harbor Bays
-                int reqLv = idx + 1;
-                bool unlocked = economy.DockHqLevel >= reqLv;
-                bool isNext = economy.DockHqLevel + 1 == reqLv;
+                // 5 Dry-Dock Zones (Unlocked ONLY by 100%-clearing previous zone!)
+                bool unlocked = idx <= economy.MaxUnlockedBayIndex;
+                bool cleared = economy.IsZoneCleared(idx);
                 var st = barnacleField != null ? barnacleField.GetBayStats(idx) : default;
-                bool canBuy = isNext && economy.Gold >= economy.GetNextDockHqCost();
 
                 w.ProgressRing.fillAmount = unlocked ? Mathf.Clamp01(st.ClearedPercent / 100f) : 0f;
-                w.ProgressRing.color = st.IsCleared ? ColGold : ColTeal;
+                w.ProgressRing.color = cleared ? ColGold : ColTeal;
                 w.InnerCircle.color = unlocked ? ColCream : ColParchment;
-                w.CenterTag.text = $"B{reqLv}";
+                w.CenterTag.text = $"Z{idx + 1}";
                 w.CenterTag.color = unlocked ? ColTextDark : ColTextMuted;
-                w.BottomPillText.text = unlocked ? (st.IsCleared ? "CLEAN" : $"{st.ClearedPercent:F0}%") : (isNext ? $"HQ {reqLv}" : "LOCK");
-                w.LabelText.text = bayDirector != null ? bayDirector.GetBayVesselName(idx) : $"Bay {reqLv}";
-                w.RedDot.SetActive(canBuy);
+                w.BottomPillText.text = cleared ? "100%" : (unlocked ? $"{st.ClearedPercent:F0}%" : "GATE");
+                w.LabelText.text = bayDirector != null ? bayDirector.GetBayVesselName(idx) : $"Zone {idx + 1}";
+                w.RedDot.SetActive(false);
             }
             else
             {
@@ -627,10 +641,11 @@ namespace Barnacle.UI
                 _detailDescText.text = economy.GetToolDesc(idx);
                 _detailStatBoxText.text = idx switch
                 {
-                    0 => "Curved 21cm steel putty blade ('껌칼')\nTight dry-dock & hull scraping",
-                    1 => "Wide 34cm flared hull blade\n+70% Sweep Radius · +57% Power",
-                    2 => "High-RPM Motorized Wire Brush\n+150% Sweep Radius · Rapid Ticks",
-                    _ => "Industrial Hydro-Jet Blaster\n8.4m Range · Colossal 2.5m Blast"
+                    0 => "Curved 21cm steel putty blade ('껌칼')\nPrecision dry-dock & under-keel scraping",
+                    1 => "Wide 34cm flared hull blade\n+70% Sweep Width · +60% Power",
+                    2 => "Dedicated Floor-Pickup Vacuum!\n8.5m Suction Cone pulls fallen piles fast",
+                    3 => "Industrial High-Pressure Hydro-Jet\n10.5m Reach · Rapid Wide Hull Stripping",
+                    _ => "Compressed-Air Blast Cannon!\nHuge 4.6m AoE Crust Blast + Blast-Jump!"
                 };
 
                 _detailCostRow.SetActive(!unlocked);
@@ -643,43 +658,30 @@ namespace Barnacle.UI
             }
             else if (_shopTab == 2)
             {
-                int reqLv = idx + 1;
-                bool unlocked = economy.DockHqLevel >= reqLv;
-                bool isNext = economy.DockHqLevel + 1 == reqLv;
+                bool unlocked = idx <= economy.MaxUnlockedBayIndex;
+                bool cleared = economy.IsZoneCleared(idx);
                 var st = barnacleField != null ? barnacleField.GetBayStats(idx) : default;
-                double cost = economy.GetNextDockHqCost();
-                bool canAfford = isNext && economy.Gold >= cost;
 
-                _detailBadgeCircle.color = unlocked ? ColTeal : ColOrange;
-                _detailBadgeText.text = $"HQ{reqLv}";
-                _detailTitleText.text = bayDirector != null ? bayDirector.GetBayVesselName(idx) : $"Bay {reqLv}";
-                _detailSubText.text = economy.GetDockHqTitle(reqLv);
-                _detailDescText.text = unlocked
-                    ? $"Harbor Bay {reqLv} is OPEN! Scrape its giant crust mats or deploy autonomous hull robots."
-                    : "Upgrade Harbor HQ to expand your pier structures, drop the buoy barrier, and unlock this Bay!";
-                _detailStatBoxText.text = $"Barnacles Left: {BigNumberFormatter.Format(st.WeightedRemaining)} / {BigNumberFormatter.Format(st.WeightedTotal)}\nCleared: {st.ClearedPercent:F1}%";
+                _detailBadgeCircle.color = cleared ? ColGold : (unlocked ? ColTeal : ColTabInactive);
+                _detailBadgeText.text = $"Z{idx + 1}";
+                _detailTitleText.text = bayDirector != null ? bayDirector.GetBayVesselName(idx) : $"Zone {idx + 1}";
+                _detailSubText.text = cleared ? "100% MASTERED!" : (unlocked ? "Gate Open — Active Zone" : $"Locked — Clear Zone {idx} 100% First!");
+                _detailDescText.text = $"100% Clear Mastery Bonus:\n{economy.GetZoneMasteryReward(idx)}";
+                _detailStatBoxText.text = $"Barnacles Left: {BigNumberFormatter.Format(st.WeightedRemaining)} / {BigNumberFormatter.Format(st.WeightedTotal)}\nProgress: {st.ClearedPercent:F1}%";
 
-                _detailCostRow.SetActive(isNext);
-                _detailCostText.text = $"{BigNumberFormatter.Format(cost)} G";
-                _detailCostText.color = canAfford ? ColTextDark : ColRedDot;
+                _detailCostRow.SetActive(false);
 
                 if (unlocked && st.IsCleared)
                 {
                     _detailActionBtn.interactable = true;
                     _detailActionBtnBg.color = ColGold;
-                    _detailActionBtnText.text = "Claim Bonus & Next Tier";
-                }
-                else if (isNext)
-                {
-                    _detailActionBtn.interactable = canAfford;
-                    _detailActionBtnBg.color = canAfford ? ColOrange : ColTabInactive;
-                    _detailActionBtnText.text = $"Upgrade to HQ Lv.{reqLv}";
+                    _detailActionBtnText.text = "Respawn Richer Tier";
                 }
                 else
                 {
                     _detailActionBtn.interactable = false;
                     _detailActionBtnBg.color = ColTabInactive;
-                    _detailActionBtnText.text = unlocked ? "Unlocked" : $"Requires HQ Lv.{reqLv - 1}";
+                    _detailActionBtnText.text = unlocked ? "Clean 100% to Open Next Gate" : $"Clear Zone {idx} 100%";
                 }
             }
             else
@@ -717,11 +719,11 @@ namespace Barnacle.UI
             if (maxed) return "Maximum upgrade level reached!";
             return type switch
             {
-                DiverStatType.ScrapePower => $"Scrape Power:  {1f + lv * 0.40f:F1}x  →  {1f + (lv + 1) * 0.40f:F1}x",
-                DiverStatType.ScrapeRadius => $"Sweep Radius:  {1f + lv * 0.18f:F2}x  →  {1f + (lv + 1) * 0.18f:F2}x",
-                DiverStatType.BagCapacity => $"Bag Capacity:  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.65, lv)))}  →  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.65, lv + 1)))}",
-                DiverStatType.OxygenTank => $"Max Oxygen:  {50 + lv * 18}s  →  {50 + (lv + 1) * 18}s",
-                _ => $"Pickup Magnet:  {1f + lv * 0.22f:F2}x  →  {1f + (lv + 1) * 0.22f:F2}x"
+                DiverStatType.ScrapePower => $"Scrape Power:  {1f + lv * 0.45f:F2}x  →  {1f + (lv + 1) * 0.45f:F2}x",
+                DiverStatType.ScrapeRadius => $"Sweep Width:  {1f + lv * 0.18f:F2}x  →  {1f + (lv + 1) * 0.18f:F2}x",
+                DiverStatType.BagCapacity => $"Bag Capacity:  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.70, lv)))}  →  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.70, lv + 1)))}",
+                DiverStatType.WorkBoots => $"Walk Speed:  {1f + lv * 0.14f:F2}x  →  {1f + (lv + 1) * 0.14f:F2}x",
+                _ => $"Sell Value:  {1f + lv * 0.30f:F2}x  →  {1f + (lv + 1) * 0.30f:F2}x"
             };
         }
 
@@ -739,15 +741,10 @@ namespace Barnacle.UI
             }
             else if (_shopTab == 2)
             {
-                int reqLv = _selectedNode + 1;
-                if (economy.DockHqLevel >= reqLv && barnacleField != null && barnacleField.GetBayStats(_selectedNode).IsCleared)
+                if (_selectedNode <= economy.MaxUnlockedBayIndex && barnacleField != null && barnacleField.GetBayStats(_selectedNode).IsCleared)
                 {
                     economy.SetShopOpen(false);
                     bayDirector?.TriggerManualDepartureOfClearedBay();
-                }
-                else if (economy.DockHqLevel + 1 == reqLv)
-                {
-                    economy.TryUpgradeDockHq();
                 }
             }
             else
@@ -907,8 +904,8 @@ namespace Barnacle.UI
             _bagValueText = CreateText("BagVal", bagTrack.transform, "0 / 45", 13, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
             Stretch(_bagValueText.rectTransform);
 
-            // 4 Square Rounded Tool Hotbar Cards (Warm Orange when active — pure Quadrillion Carrots!)
-            int count = toolController != null ? toolController.TierCount : 4;
+            // 5 Square Rounded Tool Hotbar Cards (Warm Orange when active — pure Quadrillion Carrots!)
+            int count = toolController != null ? toolController.TierCount : 5;
             _toolSlotBgs = new Image[count];
             _toolSlotBorders = new Image[count];
             _toolSlotKeyTexts = new Text[count];
@@ -1050,7 +1047,7 @@ namespace Barnacle.UI
             var container = CreateRect("ShopContainer", backdrop.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1020, 680));
 
             // Overlapping Folder Tabs Row at top (Quadrillion Carrots style!)
-            string[] tabLabels = { "Player", "Tools", "Dock HQ", "Robots" };
+            string[] tabLabels = { "Worker", "Tools", "Zones", "Robots" };
             _tabBgs = new Image[4];
             _tabTexts = new Text[4];
             _tabRedDots = new GameObject[4];

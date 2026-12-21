@@ -334,13 +334,14 @@ namespace Barnacle.Editor
             GameObject wideVis = ScraperMeshGenerator.CreateRoundedPuttyScraper(
                 toolPivot.transform, toolWoodMat, toolSteelMat, toolBrassMat, bladeWidth: 0.34f, name: "Tier1_WideSteelScraper");
             PersistChildBladeMesh(wideVis, "Assets/Barnacle/Meshes/PuttyBlade_Wide.asset");
-            GameObject brushVis = ScraperMeshGenerator.CreateRotaryBrushTool(
-                toolPivot.transform, toolWoodMat, toolSteelMat, toolBristleMat);
+            GameObject vacuumVis = ScraperMeshGenerator.CreateVacuumTool(
+                toolPivot.transform, toolBrassMat, toolSteelMat, droneMat);
             GameObject jetVis = ScraperMeshGenerator.CreateWaterJetTool(
                 toolPivot.transform, toolBrassMat, toolSteelMat, droneMat);
+            GameObject blastVis = ScraperMeshGenerator.CreateBlastCannonTool(
+                toolPivot.transform, lifeRingRedMat, toolSteelMat, goldBeaconMat);
 
-            Transform brushDisc = brushVis.transform.Find("SpinningBrushDisc");
-            GameObject[] tierVisuals = { puttyVis, wideVis, brushVis, jetVis };
+            GameObject[] tierVisuals = { puttyVis, wideVis, vacuumVis, jetVis, blastVis };
             for (int i = 0; i < tierVisuals.Length; i++) tierVisuals[i].SetActive(i == 0);
 
             var dockReturnPoint = new GameObject("DockReturnPoint");
@@ -348,13 +349,12 @@ namespace Barnacle.Editor
             dockReturnPoint.transform.rotation = Quaternion.Euler(0, 48, 0);
 
             var playerCtrl = playerGo.AddComponent<HarborPlayerController>();
-            playerCtrl.WireReferences(pivotGo.transform, cam, pickupSystem, economy);
-
             var vitals = playerGo.AddComponent<HarborVitalsAndBag>();
+            playerCtrl.WireReferences(pivotGo.transform, cam, pickupSystem, economy, vitals);
             vitals.WireReferences(playerCtrl, economy, pickupSystem, dockReturnPoint.transform);
 
             var toolCtrl = playerGo.AddComponent<HarborToolController>();
-            toolCtrl.WireReferences(playerCtrl, barnacleField, pickupSystem, economy, toolPivot.transform, tierVisuals, brushDisc);
+            toolCtrl.WireReferences(playerCtrl, barnacleField, pickupSystem, economy, toolPivot.transform, tierVisuals, null, vitals);
 
             // 8. KayKit Engineer Harbor Mechanic under Workshop Awning, Dock Ladders, Sell Chute & Brass Bell
             var merchantGo = new GameObject("HarborMechanic_MerchantNPC");
@@ -601,7 +601,8 @@ namespace Barnacle.Editor
 
             var hudGo = new GameObject("HarborHud");
             var hud = hudGo.AddComponent<HarborHud>();
-            hud.WireReferences(barnacleField, pickupSystem, economy, vitals, toolCtrl, playerCtrl, bayDirector, merchantNpc, departureBell, ladders.ToArray());
+            hud.WireReferences(barnacleField, pickupSystem, economy, vitals, toolCtrl, playerCtrl, bayDirector, merchantNpc, departureBell, ladders.ToArray(),
+                new[] { mainSellHopper, bay1Sell, bay2Sell, bay3Sell, bay4Sell });
 
             EditorUtility.SetDirty(barnacleField);
             EditorUtility.SetDirty(pickupSystem);

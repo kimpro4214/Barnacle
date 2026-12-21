@@ -34,7 +34,7 @@ namespace Barnacle.Harbor
             }
 
             float dist = Vector3.Distance(playerController.transform.position, transform.position);
-            IsPlayerInRange = playerController.IsSwimming && dist <= climbRadius;
+            IsPlayerInRange = dist <= climbRadius;
 
             if (!IsPlayerInRange) return;
 

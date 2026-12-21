@@ -16,35 +16,36 @@ namespace Barnacle.Barnacles
     }
 
     /// <summary>
-    /// Physical floating barnacle pickup system + Voice-Limited ASMR SFX synthesizer.
-    /// Scraped barnacles pop off into the water and DRIFT until the player swims within Magnet Pickup Radius
-    /// (with bag space) OR a Collector Drone picks them up! Also renders sell-delivery streams to the hopper.
+    /// 100% Land Dry-Dock Physical Barnacle Drop & Collection System + ASMR SFX Synthesizer:
+    /// - Scraped barnacles fall with gravity and settle cleanly onto ANY walkable floor/scaffolding/basin
+    ///   using a one-shot raycast floor snap, staying piled right where they fell!
+    /// - STRICT BAG CAP: Checks CanAcceptPickup() BEFORE pulling or collecting. When the bag hits
+    ///   45/45 (or current max), drops stay right on the ground until the player sells & returns!
+    /// - Tight manual walk-over pickup radius (1.45m base) so players genuinely walk back to scoop piles,
+    ///   PLUS a dedicated VacuumPullCone() API for the Industrial Barnacle Vacuum tool!
     /// </summary>
     public class BarnaclePickupSystem : MonoBehaviour
     {
-        private const int MaxPickups = 1200;
-        private const int MaxDeliverStreams = 240;
+        private const int MaxPickups = 1800;
+        private const int MaxDeliverStreams = 280;
         private const int VoicePoolSize = 10;
         private const float MinPopSoundInterval = 0.036f;
-        private const float MinPickupSoundInterval = 0.045f;
+        private const float MinPickupSoundInterval = 0.042f;
         private const float MinSellSoundInterval = 0.055f;
 
-        [Header("Pickup Physics")]
-        [SerializeField] private float popOutSpeed = 2.4f;
-        [SerializeField] private float driftDrag = 3.2f;
-        [SerializeField] private float basePickupRadius = 3.2f;
-        [SerializeField] private float baseMagnetSpeed = 12.5f;
-        [SerializeField] private float collectDistance = 0.72f;
-        [SerializeField] private float maxLifetimeSeconds = 75f;
-        [SerializeField] private float waterCeilingY = -0.18f;
-        [SerializeField] private float seabedFloorY = -11.7f;
+        [Header("Dry-Dock Drop Physics")]
+        [SerializeField] private float popOutSpeed = 2.6f;
+        [SerializeField] private float basePickupRadius = 1.48f; // Tight manual pickup — must walk right over pile!
+        [SerializeField] private float baseMagnetSpeed = 13.5f;
+        [SerializeField] private float collectDistance = 0.85f;
+        [SerializeField] private float maxLifetimeSeconds = 600f; // Stay piled on the floor for 10 full minutes!
 
         [Header("Audio")]
         [SerializeField] private AudioClip waterSplashClip;
         [SerializeField, Range(0f, 1f)] private float masterSfxVolume = 0.56f;
         [SerializeField] private float comboResetSeconds = 0.7f;
 
-        private struct FloatingPickup
+        private struct GroundPickup
         {
             public Vector3 Position;
             public Vector3 Velocity;
@@ -52,6 +53,9 @@ namespace Barnacle.Barnacles
             public Vector3 AngularVel;
             public float Scale;
             public float Age;
+            public float FloorY;
+            public bool HasFloor;
+            public bool Settled;
             public Vector4 Color;
             public double CountWeight;
             public double GoldValue;
@@ -71,7 +75,7 @@ namespace Barnacle.Barnacles
             public bool Active;
         }
 
-        private readonly FloatingPickup[] _pickups = new FloatingPickup[MaxPickups];
+        private readonly GroundPickup[] _pickups = new GroundPickup[MaxPickups];
         private readonly DeliverParticle[] _deliverParticles = new DeliverParticle[MaxDeliverStreams];
         private readonly Matrix4x4[] _batchMatrices = new Matrix4x4[1023];
         private readonly Vector4[] _batchColors = new Vector4[1023];
@@ -84,7 +88,6 @@ namespace Barnacle.Barnacles
         private RenderParams _renderParams;
         private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
 
-        // Audio
         private AudioSource[] _voices;
         private int _nextVoice;
         private AudioClip _popClip;
@@ -92,17 +95,18 @@ namespace Barnacle.Barnacles
         private AudioClip _pickupBlipClip;
         private AudioClip _sellCoinClip;
         private AudioClip _upgradeClip;
-        private AudioClip _oxygenBeepClip;
         private AudioClip _foghornClip;
         private AudioClip _fanfareClip;
+        private AudioClip _blastClip;
+        private AudioClip _gulpClip;
 
         private float _lastPopTime;
         private float _lastPickupTime;
         private float _lastSellTime;
         private float _lastComboTime;
-        private float _sellPitchStep;
 
         private Transform _playerTransform;
+        private System.Func<bool> _canAcceptToBag;
         private System.Func<double, double, bool> _tryAddToPlayerBag;
         private float _pickupRadiusMult = 1f;
         private float _magnetSpeedMult = 1f;
@@ -114,9 +118,11 @@ namespace Barnacle.Barnacles
 
         public void ConfigureCollector(
             Transform playerTransform,
+            System.Func<bool> canAcceptCallback,
             System.Func<double, double, bool> tryAddToPlayerBagCallback)
         {
             _playerTransform = playerTransform;
+            _canAcceptToBag = canAcceptCallback;
             _tryAddToPlayerBag = tryAddToPlayerBagCallback;
         }
 
@@ -140,7 +146,7 @@ namespace Barnacle.Barnacles
                 matProps = _mpb,
                 shadowCastingMode = ShadowCastingMode.Off,
                 receiveShadows = false,
-                worldBounds = new Bounds(Vector3.zero, Vector3.one * 500f)
+                worldBounds = new Bounds(Vector3.zero, Vector3.one * 800f)
             };
 
             _popClip = SynthesizeShellPopClip(false);
@@ -148,9 +154,10 @@ namespace Barnacle.Barnacles
             _pickupBlipClip = SynthesizePickupBlipClip();
             _sellCoinClip = SynthesizeCoinClip();
             _upgradeClip = SynthesizeUpgradeClip();
-            _oxygenBeepClip = SynthesizeOxygenBeepClip();
             _foghornClip = SynthesizeFoghornClip();
             _fanfareClip = SynthesizeFanfareClip();
+            _blastClip = SynthesizeBlastClip();
+            _gulpClip = SynthesizeGulpClip();
 
             _voices = new AudioSource[VoicePoolSize];
             for (int i = 0; i < VoicePoolSize; i++)
@@ -165,10 +172,6 @@ namespace Barnacle.Barnacles
             }
         }
 
-        /// <summary>
-        /// Spawns physical drifting barnacle pickups into the water where barnacles were scraped!
-        /// Players must swim close (or deploy Collector Drones) to actually collect them into their bag.
-        /// </summary>
         public void SpawnScrapedDrops(List<ScrapedBarnacleDrop> drops, bool hitPearl, bool playAudio = true)
         {
             if (drops == null || drops.Count == 0) return;
@@ -180,27 +183,36 @@ namespace Barnacle.Barnacles
                 _lastComboTime = now;
             }
 
-            // If massive burst (> 32 in 1 frame), merge weight/gold into 32 rich physical drops so zero value is lost!
-            int spawnCount = Mathf.Min(drops.Count, 32);
+            int spawnCount = Mathf.Min(drops.Count, 36);
             double mergeScale = drops.Count > spawnCount ? drops.Count / (double)spawnCount : 1.0;
 
             for (int i = 0; i < spawnCount; i++)
             {
                 ScrapedBarnacleDrop d = drops[i];
-                ref FloatingPickup p = ref _pickups[_nextPickupSlot];
+                ref GroundPickup p = ref _pickups[_nextPickupSlot];
                 _nextPickupSlot = (_nextPickupSlot + 1) % MaxPickups;
 
-                Vector3 jitter = new Vector3(
-                    Random.Range(-0.55f, 0.55f),
-                    Random.Range(-0.35f, 0.55f),
-                    Random.Range(-0.55f, 0.55f));
+                Vector3 jitter = new Vector3(Random.Range(-0.55f, 0.55f), Random.Range(0.05f, 0.55f), Random.Range(-0.55f, 0.55f));
+                Vector3 startPos = d.Position + d.Normal * 0.12f;
 
-                p.Position = d.Position + d.Normal * 0.08f;
-                p.Velocity = (d.Normal + jitter).normalized * (popOutSpeed * Random.Range(0.7f, 1.35f));
+                // One-shot downward raycast to find the exact dry-dock/basin/scaffolding floor below!
+                float floorY = 1.12f;
+                bool hasFloor = false;
+                if (Physics.Raycast(startPos + Vector3.up * 0.2f, Vector3.down, out RaycastHit hit, 32f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    floorY = hit.point.y + 0.08f;
+                    hasFloor = true;
+                }
+
+                p.Position = startPos;
+                p.Velocity = (d.Normal + jitter).normalized * (popOutSpeed * Random.Range(0.65f, 1.35f));
                 p.Rotation = Random.rotation;
-                p.AngularVel = new Vector3(Random.Range(-220f, 220f), Random.Range(-220f, 220f), Random.Range(-220f, 220f));
-                p.Scale = d.Scale * 0.92f;
+                p.AngularVel = new Vector3(Random.Range(-240f, 240f), Random.Range(-240f, 240f), Random.Range(-240f, 240f));
+                p.Scale = d.Scale * 0.78f;
                 p.Age = 0f;
+                p.FloorY = floorY;
+                p.HasFloor = hasFloor;
+                p.Settled = false;
                 p.Color = new Vector4(d.Color.r, d.Color.g, d.Color.b, d.IsPearl ? 0.95f : 0.25f);
                 p.CountWeight = d.CountWeight * mergeScale;
                 p.GoldValue = d.GoldValue * mergeScale;
@@ -225,11 +237,54 @@ namespace Barnacle.Barnacles
         }
 
         /// <summary>
-        /// Allows Collector Drones to scoop floating barnacles near their position and deliver them for gold.
+        /// Dedicated Industrial Barnacle Vacuum suction cone!
+        /// Pulls fallen floor piles rapidly toward the player's nozzle from long range (respects strict bag cap!).
         /// </summary>
-        public int CollectPickupsNearPoint(Vector3 point, float radius, int maxCount, out double goldCollected, out Vector3 lastPos)
+        public int VacuumPullCone(Vector3 nozzlePos, Vector3 forward, float range, float coneRadius, float dt)
+        {
+            if (_canAcceptToBag != null && !_canAcceptToBag()) return 0;
+
+            int pulled = 0;
+            float rangeSq = range * range;
+            for (int i = 0; i < MaxPickups; i++)
+            {
+                if (!_pickups[i].Active) continue;
+                ref GroundPickup p = ref _pickups[i];
+                Vector3 toDrop = p.Position - nozzlePos;
+                float dSq = toDrop.sqrMagnitude;
+                if (dSq > rangeSq) continue;
+
+                float along = Vector3.Dot(toDrop, forward);
+                if (along < -1.0f) continue;
+                Vector3 perp = toDrop - forward * along;
+                if (perp.sqrMagnitude > coneRadius * coneRadius) continue;
+
+                p.Settled = false;
+                Vector3 pullDir = (nozzlePos - p.Position).normalized;
+                p.Velocity = Vector3.Lerp(p.Velocity, pullDir * 24f, 1f - Mathf.Exp(-14f * dt));
+                p.Position += p.Velocity * dt;
+                pulled++;
+
+                if ((p.Position - nozzlePos).sqrMagnitude <= 1.25f * 1.25f && _tryAddToPlayerBag != null)
+                {
+                    if (_tryAddToPlayerBag(p.CountWeight, p.GoldValue))
+                    {
+                        p.Active = false;
+                        PlayPickupBlip();
+                    }
+                    else
+                    {
+                        break; // Bag hit strict cap!
+                    }
+                }
+            }
+            return pulled;
+        }
+
+        public int CollectPickupsNearPoint(Vector3 point, float radius, int maxCount, out double goldCollected, out double itemsCollected, out Vector3 lastPos)
         {
             goldCollected = 0;
+            itemsCollected = 0;
             lastPos = point;
             int collected = 0;
             float rSq = radius * radius;
@@ -240,6 +295,7 @@ namespace Barnacle.Barnacles
                 if ((_pickups[i].Position - point).sqrMagnitude <= rSq)
                 {
                     goldCollected += _pickups[i].GoldValue;
+                    itemsCollected += _pickups[i].CountWeight;
                     lastPos = _pickups[i].Position;
                     _pickups[i].Active = false;
                     collected++;
@@ -271,20 +327,20 @@ namespace Barnacle.Barnacles
 
         public void EmitSellStream(Vector3 fromPos, Vector3 toPos, int visualCount, bool playCoinSfx = true)
         {
-            int count = Mathf.Clamp(visualCount, 1, 8);
+            int count = Mathf.Clamp(visualCount, 1, 20);
             for (int i = 0; i < count; i++)
             {
                 ref DeliverParticle d = ref _deliverParticles[_nextDeliverSlot];
                 _nextDeliverSlot = (_nextDeliverSlot + 1) % MaxDeliverStreams;
 
-                Vector3 spread = new Vector3(Random.Range(-0.4f, 0.4f), Random.Range(0.2f, 0.8f), Random.Range(-0.4f, 0.4f));
+                Vector3 spread = new Vector3(Random.Range(-0.55f, 0.55f), Random.Range(0.2f, 1.0f), Random.Range(-0.55f, 0.55f));
                 d.Position = fromPos + spread * 0.35f;
-                d.Velocity = Vector3.up * 4.0f + spread * 2.4f;
+                d.Velocity = Vector3.up * 5.2f + spread * 3.0f;
                 d.Target = toPos + Vector3.up * 0.35f;
                 d.Rotation = Random.rotation;
                 d.Scale = Random.Range(0.16f, 0.24f);
                 d.Age = 0f;
-                d.Color = new Vector4(1.0f, 0.88f, 0.34f, 0.90f);
+                d.Color = new Vector4(1.0f, 0.88f, 0.34f, 0.92f);
                 d.Active = true;
             }
 
@@ -292,17 +348,27 @@ namespace Barnacle.Barnacles
             float now = Time.unscaledTime;
             if (now - _lastSellTime >= MinSellSoundInterval)
             {
-                _sellPitchStep = (now - _lastSellTime < 0.35f) ? Mathf.Min(0.55f, _sellPitchStep + 0.04f) : 0f;
-                PlayVoice(_sellCoinClip, 0.96f + _sellPitchStep, 0.50f);
+                PlayVoice(_sellCoinClip, 1.06f, 0.65f);
                 _lastSellTime = now;
             }
         }
 
         public void PlayWaterSplash() { if (waterSplashClip != null) PlayVoice(waterSplashClip, Random.Range(0.92f, 1.06f), 0.45f); }
         public void PlayUpgradeSound() => PlayVoice(_upgradeClip, Random.Range(0.98f, 1.04f), 0.65f);
-        public void PlayOxygenBeep(float ratio) => PlayVoice(_oxygenBeepClip, Mathf.Lerp(1.28f, 0.92f, Mathf.Clamp01(ratio / 0.25f)), 0.32f);
         public void PlayShipFoghorn(float pitch = 1.0f) => PlayVoice(_foghornClip, pitch, 0.72f);
-        public void PlayContractComplete() => PlayVoice(_fanfareClip, 1.0f, 0.75f);
+        public void PlayContractComplete() => PlayVoice(_fanfareClip, 1.0f, 0.78f);
+        public void PlayBlastBoom() => PlayVoice(_blastClip, Random.Range(0.92f, 1.08f), 0.78f);
+        public void PlayDrinkGulp() => PlayVoice(_gulpClip, Random.Range(0.96f, 1.05f), 0.68f);
+
+        private void PlayPickupBlip()
+        {
+            float now = Time.unscaledTime;
+            if (now - _lastPickupTime >= MinPickupSoundInterval)
+            {
+                PlayVoice(_pickupBlipClip, Random.Range(0.96f, 1.24f), 0.34f);
+                _lastPickupTime = now;
+            }
+        }
 
         private void PlayVoice(AudioClip clip, float pitch, float volume)
         {
@@ -315,26 +381,24 @@ namespace Barnacle.Barnacles
 
         private void Update()
         {
-            if (ComboCount > 0 && Time.unscaledTime - _lastComboTime > comboResetSeconds)
-            {
-                ComboCount = 0;
-            }
+            if (ComboCount > 0 && Time.unscaledTime - _lastComboTime > comboResetSeconds) ComboCount = 0;
 
             float dt = Time.deltaTime;
             float pickupRadius = basePickupRadius * _pickupRadiusMult;
             float pickupRadiusSq = pickupRadius * pickupRadius;
             float pullSpeed = baseMagnetSpeed * _magnetSpeedMult;
-            Vector3 playerPos = _playerTransform != null ? _playerTransform.position + Vector3.down * 0.25f : Vector3.zero;
+            Vector3 playerPos = _playerTransform != null ? _playerTransform.position + Vector3.down * 0.30f : Vector3.zero;
             bool hasPlayer = _playerTransform != null && _tryAddToPlayerBag != null;
+            bool bagHasRoom = _canAcceptToBag == null || _canAcceptToBag();
 
-            int floatingAlive = 0;
+            int aliveCount = 0;
             int batchIdx = 0;
 
             for (int i = 0; i < MaxPickups; i++)
             {
                 if (!_pickups[i].Active) continue;
 
-                ref FloatingPickup p = ref _pickups[i];
+                ref GroundPickup p = ref _pickups[i];
                 p.Age += dt;
                 if (p.Age > maxLifetimeSeconds)
                 {
@@ -342,78 +406,80 @@ namespace Barnacle.Barnacles
                     continue;
                 }
 
-                bool pulledByPlayer = false;
-                if (hasPlayer && p.Age > 0.14f)
+                // STRICT BAG CAP CHECK: Only pull or collect when the player's bag actually has room!
+                bool pulled = false;
+                if (hasPlayer && p.Age > 0.22f)
                 {
                     Vector3 toPlayer = playerPos - p.Position;
                     float distSq = toPlayer.sqrMagnitude;
                     if (distSq <= pickupRadiusSq)
                     {
-                        float dist = Mathf.Sqrt(distSq);
-                        if (dist <= collectDistance)
+                        if (bagHasRoom)
                         {
-                            // Try placing into player's bag! If bag is full, pickup stays floating in water!
-                            if (_tryAddToPlayerBag(p.CountWeight, p.GoldValue))
+                            float dist = Mathf.Sqrt(distSq);
+                            if (dist <= collectDistance)
                             {
-                                p.Active = false;
-                                float now = Time.unscaledTime;
-                                if (now - _lastPickupTime >= MinPickupSoundInterval)
+                                if (_tryAddToPlayerBag(p.CountWeight, p.GoldValue))
                                 {
-                                    PlayVoice(_pickupBlipClip, Random.Range(0.95f, 1.25f), 0.34f);
-                                    _lastPickupTime = now;
+                                    p.Active = false;
+                                    PlayPickupBlip();
+                                    bagHasRoom = _canAcceptToBag == null || _canAcceptToBag();
+                                    continue;
                                 }
-                                continue;
+                                bagHasRoom = false;
                             }
+                            else
+                            {
+                                p.Settled = false;
+                                Vector3 desired = (toPlayer / dist) * pullSpeed;
+                                p.Velocity = Vector3.Lerp(p.Velocity, desired, 1f - Mathf.Exp(-14f * dt));
+                                pulled = true;
+                            }
+                        }
+                        else if (distSq <= collectDistance * collectDistance)
+                        {
+                            // Trigger gentle "Bag Full!" reminder if player stands right on uncollected piles
+                            _tryAddToPlayerBag(p.CountWeight, p.GoldValue);
+                        }
+                    }
+                }
+
+                if (!pulled && !p.Settled)
+                {
+                    p.Velocity.y -= 16.5f * dt;
+                    p.Velocity.x *= Mathf.Exp(-1.6f * dt);
+                    p.Velocity.z *= Mathf.Exp(-1.6f * dt);
+
+                    Vector3 nextPos = p.Position + p.Velocity * dt;
+                    float stopY = p.HasFloor ? p.FloorY : 1.12f;
+                    if (nextPos.y <= stopY)
+                    {
+                        nextPos.y = stopY;
+                        if (Mathf.Abs(p.Velocity.y) < 1.3f)
+                        {
+                            p.Velocity = Vector3.zero;
+                            p.AngularVel = Vector3.zero;
+                            p.Settled = true;
                         }
                         else
                         {
-                            // Pull smoothly toward player only if we probe bag isn't full (or gentle orbit)
-                            Vector3 desired = (toPlayer / dist) * pullSpeed;
-                            p.Velocity = Vector3.Lerp(p.Velocity, desired, 1f - Mathf.Exp(-10f * dt));
-                            pulledByPlayer = true;
+                            p.Velocity.y = Mathf.Abs(p.Velocity.y) * 0.24f;
+                            p.Velocity.x *= 0.52f;
+                            p.Velocity.z *= 0.52f;
+                            p.AngularVel *= 0.65f;
                         }
                     }
+                    p.Position = nextPos;
+                    p.Rotation = Quaternion.Normalize(Quaternion.Euler(p.AngularVel * dt) * p.Rotation);
                 }
-
-                if (!pulledByPlayer)
+                else if (pulled)
                 {
-                    if (p.Position.y > 0.05f)
-                    {
-                        // Dry-dock / above-water physics: crunchy gravity shower raining down onto the wooden dock floor!
-                        p.Velocity.y -= 13.5f * dt;
-                        p.Velocity.x *= Mathf.Exp(-1.2f * dt);
-                        p.Velocity.z *= Mathf.Exp(-1.2f * dt);
-                    }
-                    else
-                    {
-                        // Underwater physics: gentle buoyant drift & tumble
-                        p.Velocity *= Mathf.Exp(-driftDrag * dt);
-                        p.Velocity.y += Mathf.Sin(Time.time * 2.1f + i) * 0.12f * dt;
-                    }
+                    p.Position += p.Velocity * dt;
+                    p.Rotation = Quaternion.Normalize(Quaternion.Euler(p.AngularVel * dt) * p.Rotation);
                 }
 
-                Vector3 nextPos = p.Position + p.Velocity * dt;
-                // Rest cleanly on the wooden dry-dock deck (Y=1.08) if falling above the dock area (X < -3.5)
-                if (p.Position.y >= 1.02f && nextPos.y < 1.12f && nextPos.x < -3.5f && nextPos.x > -18.5f && Mathf.Abs(nextPos.z) < 18.5f)
-                {
-                    nextPos.y = 1.12f;
-                    p.Velocity.y = Mathf.Abs(p.Velocity.y) * 0.22f;
-                    p.Velocity.x *= 0.55f;
-                    p.Velocity.z *= 0.55f;
-                    p.AngularVel *= 0.72f;
-                }
-                else if (p.Position.y <= 0.05f)
-                {
-                    nextPos.y = Mathf.Clamp(nextPos.y, seabedFloorY, waterCeilingY);
-                }
-
-                p.Position = nextPos;
-                p.Rotation = Quaternion.Normalize(Quaternion.Euler(p.AngularVel * dt) * p.Rotation);
-
-                floatingAlive++;
-
-                // Slight gentle pulse glow so floating pickups are easy to spot and scoop!
-                float glow = p.IsPearl ? 0.95f : (0.22f + 0.12f * Mathf.Sin(Time.time * 4f + i));
+                aliveCount++;
+                float glow = p.IsPearl ? 0.95f : (0.18f + 0.10f * Mathf.Sin(Time.time * 4f + i));
                 Vector4 col = p.Color;
                 col.w = glow;
 
@@ -428,7 +494,6 @@ namespace Barnacle.Barnacles
                 }
             }
 
-            // Deliver stream particles
             for (int i = 0; i < MaxDeliverStreams; i++)
             {
                 if (!_deliverParticles[i].Active) continue;
@@ -437,13 +502,13 @@ namespace Barnacle.Barnacles
 
                 Vector3 toTarget = d.Target - d.Position;
                 float dist = toTarget.magnitude;
-                if (dist <= 0.65f || d.Age > 1.4f)
+                if (dist <= 0.65f || d.Age > 1.3f)
                 {
                     d.Active = false;
                     continue;
                 }
 
-                Vector3 desired = (toTarget / dist) * (16f + d.Age * 9f);
+                Vector3 desired = (toTarget / dist) * (18f + d.Age * 10f);
                 d.Velocity = Vector3.Lerp(d.Velocity, desired, 1f - Mathf.Exp(-12f * dt));
                 d.Position += d.Velocity * dt;
                 d.Rotation = Quaternion.Normalize(Quaternion.Euler(300f * dt, 420f * dt, 220f * dt) * d.Rotation);
@@ -460,7 +525,7 @@ namespace Barnacle.Barnacles
             }
 
             if (batchIdx > 0) FlushBatch(batchIdx);
-            ActiveFloatingCount = floatingAlive;
+            ActiveFloatingCount = aliveCount;
         }
 
         private void FlushBatch(int count)
@@ -512,9 +577,8 @@ namespace Barnacle.Barnacles
             for (int i = 0; i < n; i++)
             {
                 float t = i / (float)sr;
-                float env = Mathf.Exp(-t * 36f);
-                float f = Mathf.Lerp(540f, 1180f, t / dur); // crisp rising water droplet suction blip
-                data[i] = Mathf.Sin(2f * Mathf.PI * f * t) * env * 0.65f;
+                float f = Mathf.Lerp(540f, 1180f, t / dur);
+                data[i] = Mathf.Sin(2f * Mathf.PI * f * t) * Mathf.Exp(-t * 36f) * 0.65f;
             }
             AudioClip c = AudioClip.Create("PickupBlip", n, 1, sr, false);
             c.SetData(data, 0);
@@ -524,14 +588,14 @@ namespace Barnacle.Barnacles
         private static AudioClip SynthesizeCoinClip()
         {
             const int sr = 44100;
-            const float dur = 0.14f;
+            const float dur = 0.22f;
             int n = Mathf.CeilToInt(sr * dur);
             float[] data = new float[n];
             for (int i = 0; i < n; i++)
             {
                 float t = i / (float)sr;
-                float f = t < 0.045f ? 987.77f : 1318.51f;
-                data[i] = Mathf.Sin(2f * Mathf.PI * f * t) * Mathf.Exp(-t * 22f) * 0.75f;
+                float f = t < 0.055f ? 987.77f : (t < 0.11f ? 1318.51f : 1567.98f);
+                data[i] = Mathf.Sin(2f * Mathf.PI * f * t) * Mathf.Exp(-t * 14f) * 0.80f;
             }
             AudioClip c = AudioClip.Create("SellCoin", n, 1, sr, false);
             c.SetData(data, 0);
@@ -555,26 +619,10 @@ namespace Barnacle.Barnacles
             return c;
         }
 
-        private static AudioClip SynthesizeOxygenBeepClip()
-        {
-            const int sr = 44100;
-            const float dur = 0.09f;
-            int n = Mathf.CeilToInt(sr * dur);
-            float[] data = new float[n];
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)sr;
-                data[i] = Mathf.Sin(2f * Mathf.PI * 740f * t) * Mathf.Sin(Mathf.PI * (t / dur)) * 0.55f;
-            }
-            AudioClip c = AudioClip.Create("OxygenBeep", n, 1, sr, false);
-            c.SetData(data, 0);
-            return c;
-        }
-
         private static AudioClip SynthesizeFoghornClip()
         {
             const int sr = 44100;
-            const float dur = 1.65f;
+            const float dur = 1.55f;
             int n = Mathf.CeilToInt(sr * dur);
             float[] data = new float[n];
             for (int i = 0; i < n; i++)
@@ -612,6 +660,44 @@ namespace Barnacle.Barnacles
             return c;
         }
 
+        private static AudioClip SynthesizeBlastClip()
+        {
+            const int sr = 44100;
+            const float dur = 0.36f;
+            int n = Mathf.CeilToInt(sr * dur);
+            float[] data = new float[n];
+            var rng = new System.Random(777);
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float boom = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(160f, 38f, Mathf.Clamp01(t * 4f)) * t) * Mathf.Exp(-t * 10f);
+                float noise = ((float)rng.NextDouble() * 2f - 1f) * Mathf.Exp(-t * 16f) * 0.65f;
+                data[i] = Mathf.Clamp((boom + noise) * 0.85f, -1f, 1f);
+            }
+            AudioClip c = AudioClip.Create("BlastBoom", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        private static AudioClip SynthesizeGulpClip()
+        {
+            const int sr = 44100;
+            const float dur = 0.30f;
+            int n = Mathf.CeilToInt(sr * dur);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float cycle = (t % 0.14f) / 0.14f;
+                float f = Mathf.Lerp(260f, 680f, cycle);
+                float env = Mathf.Sin(cycle * Mathf.PI) * Mathf.Exp(-t * 2.5f);
+                data[i] = Mathf.Sin(2f * Mathf.PI * f * t) * env * 0.70f;
+            }
+            AudioClip c = AudioClip.Create("DrinkGulp", n, 1, sr, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
         private void OnDestroy()
         {
             if (_mesh != null) Destroy(_mesh);
@@ -621,9 +707,10 @@ namespace Barnacle.Barnacles
             if (_pickupBlipClip != null) Destroy(_pickupBlipClip);
             if (_sellCoinClip != null) Destroy(_sellCoinClip);
             if (_upgradeClip != null) Destroy(_upgradeClip);
-            if (_oxygenBeepClip != null) Destroy(_oxygenBeepClip);
             if (_foghornClip != null) Destroy(_foghornClip);
             if (_fanfareClip != null) Destroy(_fanfareClip);
+            if (_blastClip != null) Destroy(_blastClip);
+            if (_gulpClip != null) Destroy(_gulpClip);
         }
     }
 }
