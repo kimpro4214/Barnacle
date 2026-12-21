@@ -1,0 +1,510 @@
+using System;
+using System.Collections;
+using Unity.Cinemachine;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using Barnacle.Barnacles;
+using Barnacle.Core;
+using Barnacle.Player;
+
+namespace Barnacle.Harbor
+{
+    public enum VesselVisualKind
+    {
+        PrefabWithUnderwaterHull = 0,
+        SunkenSubmarine = 1,
+        LeviathanWhale = 2
+    }
+
+    /// <summary>
+    /// Fixed Handcrafted Coastal Boatyard & 5-Zone Harbor Director:
+    /// - All 5 Zones exist permanently in believable, grounded physical locations on one handcrafted map:
+    ///   Zone 1 (Dry-Dock Slipway Boatyard): Starter Coastal Yacht hoisted on timber cradles + Pier Pilings
+    ///   Zone 2 (Timber Pier & Trawler Basin): Moored Harbor Freighter alongside wooden walkways
+    ///   Zone 3 (Industrial Container Quay): Mega Container Ship + Steel Terminal Pilings
+    ///   Zone 4 (Deep-Sea Cove): Sunken Submarine wreck resting on the seafloor
+    ///   Zone 5 (Outer Reef Sanctuary): Ancient Leviathan Giant Whale
+    /// - NO unrealistic ships sliding out of water onto wooden docks!
+    /// - Cinemachine is used for grounded Zone-Unlock landmark reveal pans when HQ upgrades open a new bay.
+    /// - When a Zone reaches 100% clean, ringing the [E] Tide Bell claims the Clear Bonus & triggers a richer new barnacle bloom!
+    /// </summary>
+    public class HarborBayDirector : MonoBehaviour
+    {
+        [Serializable]
+        public struct BayConfig
+        {
+            public string BayName;
+            public string VesselName;
+            public VesselVisualKind VisualKind;
+            public GameObject ShipPrefab;
+            public float PrefabScale;
+            public float PrefabYOffset;
+            public Vector3 DockedPosition;
+            public float HullHalfWidth;
+            public float HullDepth;
+            public float HullHalfLength;
+            public int VisualBarnacleCount;
+            public double CountWeightPerBarnacle;
+            public double GoldPerBarnacle;
+            public float BarnacleHp;
+            public float ScaleMin;
+            public float ScaleMax;
+            public double ClearBonusGold;
+            public float FoghornPitch;
+            public bool CanSailInAndOut;
+            public GameObject LockedBuoyBarrier;
+            public DockSellHopper BaySellHopper;
+            public Transform[] ExtraPillarTargets;
+            public int PillarBarnacleCount;
+        }
+
+        [Header("5 Fixed Harbor Map Zones")]
+        [SerializeField] private BayConfig[] bays;
+
+        [Header("Materials")]
+        [SerializeField] private Material hullRedMaterial;
+        [SerializeField] private Material submarineMaterial;
+        [SerializeField] private Material whaleMaterial;
+
+        [Header("Cinemachine Zone Reveal Camera")]
+        [SerializeField] private CinemachineCamera playerCinemachineCam;
+        [SerializeField] private CinemachineCamera cutsceneCinemachineCam;
+        [SerializeField] private Transform cutsceneLookTarget;
+        [SerializeField] private Transform dockSafeVantage;
+
+        [Header("References")]
+        [SerializeField] private BarnacleClusterField barnacleField;
+        [SerializeField] private BarnaclePickupSystem pickupSystem;
+        [SerializeField] private HarborEconomyManager economy;
+        [SerializeField] private HarborPlayerController playerController;
+        [SerializeField] private HarborVitalsAndBag vitalsAndBag;
+
+        private GameObject[] _activeVessels;
+        private MeshFilter[] _vesselMeshFilters;
+        private bool[] _vesselSkipTopCap;
+        private int[] _vesselHostIds;
+        private int[] _pillarHostIds;
+        private int[] _bayCycleCounts;
+        private bool[] _clearedBannerShown;
+
+        private bool _isCutscenePlaying;
+        private bool _skipRequested;
+
+        public int BayCount => bays != null ? bays.Length : 0;
+        public bool IsCutsceneActive => _isCutscenePlaying;
+        public string CutsceneHeadline { get; private set; }
+        public string CutsceneSubtitle { get; private set; }
+        public int FocusedBayIndex { get; private set; }
+
+        public void WireReferences(
+            BayConfig[] bayConfigs,
+            Material hullRed,
+            Material subMat,
+            Material leviathanMat,
+            CinemachineCamera playerCam,
+            CinemachineCamera cutsceneCam,
+            Transform lookTarget,
+            Transform dockVantage,
+            BarnacleClusterField field,
+            BarnaclePickupSystem pickup,
+            HarborEconomyManager econ,
+            HarborPlayerController player,
+            HarborVitalsAndBag vitals)
+        {
+            bays = bayConfigs;
+            hullRedMaterial = hullRed;
+            submarineMaterial = subMat;
+            whaleMaterial = leviathanMat;
+            playerCinemachineCam = playerCam;
+            cutsceneCinemachineCam = cutsceneCam;
+            cutsceneLookTarget = lookTarget;
+            dockSafeVantage = dockVantage;
+            barnacleField = field;
+            pickupSystem = pickup;
+            economy = econ;
+            playerController = player;
+            vitalsAndBag = vitals;
+        }
+
+        private void Start()
+        {
+            if (bays == null || bays.Length == 0) return;
+
+            _activeVessels = new GameObject[bays.Length];
+            _vesselMeshFilters = new MeshFilter[bays.Length];
+            _vesselSkipTopCap = new bool[bays.Length];
+            _vesselHostIds = new int[bays.Length];
+            _pillarHostIds = new int[bays.Length];
+            _bayCycleCounts = new int[bays.Length];
+            _clearedBannerShown = new bool[bays.Length];
+
+            // Spawn all 5 handcrafted Harbor Zones permanently in place from frame 1 (zero weird sliding boats!)
+            for (int i = 0; i < bays.Length; i++)
+            {
+                _bayCycleCounts[i] = 1;
+                SpawnStaticZoneVessel(i);
+                PopulateZoneBarnacles(i);
+            }
+
+            UpdateBuoyBarriers();
+            if (economy != null) economy.OnDockHqUpgraded += HandleDockHqUpgraded;
+
+            if (vitalsAndBag != null)
+            {
+                vitalsAndBag.ShowBanner("Dry-Dock Ready!  LMB Scrape · [Ctrl / C] Crouch · [Tab] Upgrades", 5.5f);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (economy != null) economy.OnDockHqUpgraded -= HandleDockHqUpgraded;
+        }
+
+        private void HandleDockHqUpgraded(int newLevel)
+        {
+            UpdateBuoyBarriers();
+            int unlockedBay = newLevel - 1;
+            if (unlockedBay >= 0 && unlockedBay < bays.Length)
+            {
+                StartCoroutine(PlayZoneUnlockReveal(unlockedBay));
+            }
+        }
+
+        private void UpdateBuoyBarriers()
+        {
+            int maxUnlocked = economy != null ? economy.MaxUnlockedBayIndex : 0;
+            for (int i = 0; i < bays.Length; i++)
+            {
+                if (bays[i].LockedBuoyBarrier != null)
+                {
+                    bays[i].LockedBuoyBarrier.SetActive(i > maxUnlocked);
+                }
+            }
+        }
+
+        public string GetBayDisplayName(int bayIndex) =>
+            bays != null && bayIndex >= 0 && bayIndex < bays.Length ? bays[bayIndex].BayName : $"Zone {bayIndex + 1}";
+
+        public string GetBayVesselName(int bayIndex)
+        {
+            if (bays == null || bayIndex < 0 || bayIndex >= bays.Length) return "";
+            int cycle = _bayCycleCounts != null ? _bayCycleCounts[bayIndex] : 1;
+            return cycle > 1 ? $"{bays[bayIndex].VesselName} (Tier {cycle})" : bays[bayIndex].VesselName;
+        }
+
+        public Vector3 GetBayCenter(int bayIndex) =>
+            bays != null && bayIndex >= 0 && bayIndex < bays.Length ? bays[bayIndex].DockedPosition : Vector3.zero;
+
+        public Vector3 GetBaySellReceiver(int bayIndex)
+        {
+            if (bays != null && bayIndex >= 0 && bayIndex < bays.Length && bays[bayIndex].BaySellHopper != null)
+            {
+                return bays[bayIndex].BaySellHopper.ReceiverPosition;
+            }
+            return bays != null && bays.Length > 0 && bays[0].BaySellHopper != null
+                ? bays[0].BaySellHopper.ReceiverPosition
+                : Vector3.zero;
+        }
+
+        public bool TryGetClearedBayReadyForDeparture(out int bayIndex, out string vesselName)
+        {
+            bayIndex = -1;
+            vesselName = null;
+            if (barnacleField == null || bays == null) return false;
+
+            int maxUnlocked = economy != null ? economy.MaxUnlockedBayIndex : 0;
+            for (int i = 0; i <= maxUnlocked && i < bays.Length; i++)
+            {
+                var st = barnacleField.GetBayStats(i);
+                if (st.IsCleared)
+                {
+                    bayIndex = i;
+                    vesselName = GetBayVesselName(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Claims the 100% Clear Bonus & triggers a richer new Barnacle Tide Bloom on the static map!
+        /// </summary>
+        public void TriggerManualDepartureOfClearedBay()
+        {
+            if (_isCutscenePlaying) return;
+            if (TryGetClearedBayReadyForDeparture(out int bayIdx, out _))
+            {
+                RefreshZoneBarnacleTide(bayIdx);
+            }
+        }
+
+        private void RefreshZoneBarnacleTide(int bayIndex)
+        {
+            BayConfig cfg = bays[bayIndex];
+            int cycle = _bayCycleCounts[bayIndex];
+            double bonus = Math.Round(cfg.ClearBonusGold * Math.Pow(1.45, cycle - 1));
+            if (economy != null) economy.AddGold(bonus);
+
+            if (pickupSystem != null)
+            {
+                pickupSystem.PlayContractComplete();
+                pickupSystem.PlayShipFoghorn(cfg.FoghornPitch);
+            }
+
+            if (barnacleField != null)
+            {
+                if (_vesselHostIds[bayIndex] > 0) barnacleField.RemoveHost(_vesselHostIds[bayIndex]);
+                if (_pillarHostIds[bayIndex] > 0) barnacleField.RemoveHost(_pillarHostIds[bayIndex]);
+            }
+
+            _bayCycleCounts[bayIndex]++;
+            _clearedBannerShown[bayIndex] = false;
+            PopulateZoneBarnacles(bayIndex);
+
+            if (vitalsAndBag != null)
+            {
+                vitalsAndBag.ShowBanner(
+                    $"{cfg.VesselName} 100% CLEAN! +{BigNumberFormatter.Format(bonus)} G Bonus — Richer Tier {_bayCycleCounts[bayIndex]} Barnacles Ready!",
+                    4.5f);
+            }
+        }
+
+        private void Update()
+        {
+            if (_isCutscenePlaying)
+            {
+                Keyboard kb = Keyboard.current;
+                if (kb != null && kb.spaceKey.wasPressedThisFrame) _skipRequested = true;
+                return;
+            }
+
+            UpdateFocusedBay();
+            CheckNewlyClearedBays();
+
+#if UNITY_EDITOR || DEBUG
+            HandleDevHotkeys();
+#endif
+        }
+
+        private void UpdateFocusedBay()
+        {
+            if (playerController == null || bays == null) return;
+            Vector3 pPos = playerController.transform.position;
+            int maxUnlocked = economy != null ? economy.MaxUnlockedBayIndex : 0;
+
+            int best = 0;
+            float bestDist = float.MaxValue;
+            for (int i = 0; i <= maxUnlocked && i < bays.Length; i++)
+            {
+                float d = Vector3.Distance(pPos, bays[i].DockedPosition);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = i;
+                }
+            }
+            FocusedBayIndex = best;
+        }
+
+        private void CheckNewlyClearedBays()
+        {
+            if (barnacleField == null || _clearedBannerShown == null) return;
+            int maxUnlocked = economy != null ? economy.MaxUnlockedBayIndex : 0;
+
+            for (int i = 0; i <= maxUnlocked && i < bays.Length; i++)
+            {
+                if (_clearedBannerShown[i]) continue;
+                var st = barnacleField.GetBayStats(i);
+                if (st.IsCleared)
+                {
+                    _clearedBannerShown[i] = true;
+                    if (pickupSystem != null) pickupSystem.PlayContractComplete();
+                    if (vitalsAndBag != null)
+                    {
+                        vitalsAndBag.ShowBanner(
+                            $"{GetBayVesselName(i)} 100% CLEAN! Sell Haul & Ring [E] Harbor Bell for Bonus + Next Tier!",
+                            5.5f);
+                    }
+                }
+            }
+        }
+
+#if UNITY_EDITOR || DEBUG
+        private void HandleDevHotkeys()
+        {
+            Keyboard kb = Keyboard.current;
+            if (kb == null) return;
+
+            if (kb.f9Key.wasPressedThisFrame && barnacleField != null)
+            {
+                int bay = FocusedBayIndex;
+                var st = barnacleField.GetBayStats(bay);
+                if (!st.IsCleared)
+                {
+                    barnacleField.DevClearBay(bay, out double gold);
+                    if (economy != null && gold > 0) economy.AddGold(gold);
+                    if (vitalsAndBag != null)
+                    {
+                        vitalsAndBag.ShowBanner($"[DEV] {GetBayVesselName(bay)} Cleared! Ring [E] Bell or Press F9 Again for Next Tier!", 4.0f);
+                    }
+                }
+                else
+                {
+                    TriggerManualDepartureOfClearedBay();
+                }
+            }
+
+            if (kb.f10Key.wasPressedThisFrame && economy != null)
+            {
+                double grant = 1000.0 * Math.Pow(8.0, economy.DockHqLevel - 1);
+                economy.AddGold(grant);
+                if (pickupSystem != null) pickupSystem.PlayUpgradeSound();
+                if (vitalsAndBag != null) vitalsAndBag.ShowBanner($"[DEV] +{BigNumberFormatter.Format(grant)} G", 1.8f);
+            }
+        }
+#endif
+
+        private IEnumerator PlayZoneUnlockReveal(int bayIndex)
+        {
+            _isCutscenePlaying = true;
+            _skipRequested = false;
+            BayConfig cfg = bays[bayIndex];
+
+            Vector3 camStart = cfg.DockedPosition + new Vector3(-26f, 14f, -24f);
+            Vector3 camEnd = cfg.DockedPosition + new Vector3(-18f, 10.5f, -18f);
+            SetCutsceneMode(true, camStart);
+            if (cutsceneLookTarget != null) cutsceneLookTarget.position = cfg.DockedPosition + Vector3.up * 2.2f;
+
+            CutsceneHeadline = $"HARBOR HQ LV.{economy.DockHqLevel} — {cfg.BayName.ToUpper()} OPEN!";
+            CutsceneSubtitle = $"{cfg.VesselName} ({BigNumberFormatter.Format(cfg.VisualBarnacleCount * cfg.CountWeightPerBarnacle)} Barnacles) · Buoy Gate Cleared!";
+
+            if (pickupSystem != null) pickupSystem.PlayShipFoghorn(cfg.FoghornPitch);
+
+            float t = 0f;
+            const float dur = 2.4f;
+            while (t < dur && !_skipRequested)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.SmoothStep(0f, 1f, t / dur);
+                if (cutsceneCinemachineCam != null)
+                {
+                    cutsceneCinemachineCam.transform.position = Vector3.Lerp(camStart, camEnd, u);
+                }
+                yield return null;
+            }
+
+            SetCutsceneMode(false, Vector3.zero);
+            _isCutscenePlaying = false;
+        }
+
+        private void SpawnStaticZoneVessel(int bayIndex)
+        {
+            BayConfig cfg = bays[bayIndex];
+            var root = new GameObject($"Zone{bayIndex + 1}_{cfg.VesselName}");
+            root.transform.position = cfg.DockedPosition;
+
+            MeshFilter barnacleTargetMeshFilter;
+            bool skipTopCap = true;
+
+            if (cfg.VisualKind == VesselVisualKind.SunkenSubmarine)
+            {
+                Mesh subMesh = VesselMeshGenerator.CreateSubmarineMesh(cfg.HullHalfWidth, cfg.HullHalfLength, $"SubmarineMesh_{bayIndex}");
+                barnacleTargetMeshFilter = CreateHullObject(root.transform, "SubmarineHull", subMesh, submarineMaterial);
+                skipTopCap = false;
+            }
+            else if (cfg.VisualKind == VesselVisualKind.LeviathanWhale)
+            {
+                Mesh whaleMesh = VesselMeshGenerator.CreateLeviathanWhaleMesh(cfg.HullHalfWidth, cfg.HullHalfLength, $"LeviathanWhaleMesh_{bayIndex}");
+                barnacleTargetMeshFilter = CreateHullObject(root.transform, "LeviathanWhaleBody", whaleMesh, whaleMaterial);
+                skipTopCap = false;
+            }
+            else
+            {
+                if (cfg.ShipPrefab != null)
+                {
+                    GameObject visual = Instantiate(cfg.ShipPrefab, root.transform);
+                    visual.name = "ShipSuperstructure";
+                    visual.transform.localPosition = new Vector3(0f, cfg.PrefabYOffset, 0f);
+                    visual.transform.localRotation = Quaternion.identity;
+                    visual.transform.localScale = Vector3.one * cfg.PrefabScale;
+                }
+
+                Mesh hullMesh = VesselMeshGenerator.CreateUnderwaterHullMesh(cfg.HullHalfWidth, cfg.HullDepth, cfg.HullHalfLength, $"ShipHull_{bayIndex}");
+                barnacleTargetMeshFilter = CreateHullObject(root.transform, "UnderwaterHull", hullMesh, hullRedMaterial);
+                skipTopCap = true;
+            }
+
+            _activeVessels[bayIndex] = root;
+            _vesselMeshFilters[bayIndex] = barnacleTargetMeshFilter;
+            _vesselSkipTopCap[bayIndex] = skipTopCap;
+        }
+
+        private void PopulateZoneBarnacles(int bayIndex)
+        {
+            BayConfig cfg = bays[bayIndex];
+            int cycle = _bayCycleCounts[bayIndex];
+            double weightScale = Math.Pow(1.5, cycle - 1);
+            double goldScale = Math.Pow(1.6, cycle - 1);
+            float hpScale = 1f + (cycle - 1) * 0.35f;
+
+            if (barnacleField == null || _vesselMeshFilters[bayIndex] == null) return;
+
+            _vesselHostIds[bayIndex] = barnacleField.RegisterMeshHost(
+                bayIndex,
+                _vesselMeshFilters[bayIndex],
+                cfg.VisualBarnacleCount,
+                cfg.CountWeightPerBarnacle * weightScale,
+                cfg.GoldPerBarnacle * goldScale,
+                cfg.BarnacleHp * hpScale,
+                cfg.ScaleMin,
+                cfg.ScaleMax,
+                seed: 4214 + bayIndex * 311 + cycle * 47,
+                skipUpwardTopCap: _vesselSkipTopCap[bayIndex],
+                startMoving: false);
+
+            if (cfg.ExtraPillarTargets != null && cfg.ExtraPillarTargets.Length > 0 && cfg.PillarBarnacleCount > 0)
+            {
+                _pillarHostIds[bayIndex] = barnacleField.RegisterPillarHosts(
+                    bayIndex,
+                    cfg.ExtraPillarTargets,
+                    cfg.PillarBarnacleCount,
+                    cfg.CountWeightPerBarnacle * weightScale,
+                    cfg.GoldPerBarnacle * goldScale,
+                    cfg.BarnacleHp * 0.85f * hpScale,
+                    minY: -6.5f,
+                    maxY: -0.25f,
+                    seed: 9001 + bayIndex * 71 + cycle * 19);
+            }
+        }
+
+        private static MeshFilter CreateHullObject(Transform parent, string name, Mesh mesh, Material mat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            if (mat != null) mr.sharedMaterial = mat;
+            var mc = go.AddComponent<MeshCollider>();
+            mc.sharedMesh = mesh;
+            return mf;
+        }
+
+        private void SetCutsceneMode(bool active, Vector3 cutsceneCamPosition)
+        {
+            if (playerController != null) playerController.IsControlLocked = active;
+            if (economy != null) economy.IsCutscenePlaying = active;
+
+            if (cutsceneCinemachineCam != null)
+            {
+                if (active && cutsceneCamPosition != Vector3.zero)
+                {
+                    cutsceneCinemachineCam.transform.position = cutsceneCamPosition;
+                }
+                cutsceneCinemachineCam.Priority = active ? 25 : 5;
+                if (active && cutsceneLookTarget != null) cutsceneCinemachineCam.LookAt = cutsceneLookTarget;
+            }
+            if (playerCinemachineCam != null) playerCinemachineCam.Priority = 10;
+        }
+    }
+}
