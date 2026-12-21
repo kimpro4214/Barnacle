@@ -6,8 +6,7 @@ namespace Barnacle.Prototypes.Step1
 {
     /// <summary>
     /// 1st-person barnacle scraper tool controller.
-    /// Integrates with UpgradeShopManager (stat multipliers + tool tier unlocks)
-    /// and DiverVitalsAndBag (stores harvested barnacles in the bag; overflows drop away).
+    /// Starts at Tier 0: Bare Hands (visual diving glove/hand) -> unlocks Rusty Scraper, Wire Brush, Water Jet.
     /// </summary>
     public class ScraperToolController : MonoBehaviour
     {
@@ -15,6 +14,7 @@ namespace Barnacle.Prototypes.Step1
         public struct ToolTierSpec
         {
             public string Name;
+            public string ShortSlotLabel;
             public float Range;
             public float Radius;
             public float DamagePerTick;
@@ -22,6 +22,7 @@ namespace Barnacle.Prototypes.Step1
             public float RecoilKick;
             public float ShakeTrauma;
             public Vector3 VisualScale;
+            public bool UseBareHandVisual;
         }
 
         [Header("References")]
@@ -31,48 +32,69 @@ namespace Barnacle.Prototypes.Step1
         [SerializeField] private UpgradeShopManager shopManager;
         [SerializeField] private DiverVitalsAndBag vitalsAndBag;
         [SerializeField] private Transform toolVisualPivot;
+        [SerializeField] private GameObject bareHandVisual;
+        [SerializeField] private GameObject bladeToolVisual;
         [SerializeField] private LayerMask scrapeSurfaceMask = ~0;
 
-        [Header("Tool Tiers (Unlock via Barge Shop, Switch 1/2/3)")]
+        [Header("Tool Tiers (0: Bare Hands -> 1: Scraper -> 2: Brush -> 3: Water Jet)")]
         [SerializeField] private ToolTierSpec[] tiers =
         {
             new()
             {
+                Name = "Bare Hands",
+                ShortSlotLabel = "1: Hands",
+                Range = 3.2f,
+                Radius = 0.36f,
+                DamagePerTick = 1.05f,
+                TickInterval = 0.22f,
+                RecoilKick = 1.15f,
+                ShakeTrauma = 0.16f,
+                VisualScale = Vector3.one,
+                UseBareHandVisual = true
+            },
+            new()
+            {
                 Name = "Tier 1: Rusty Scraper",
-                Range = 3.6f,
-                Radius = 0.44f,
-                DamagePerTick = 0.85f,
-                TickInterval = 0.14f,
-                RecoilKick = 1.0f,
-                ShakeTrauma = 0.22f,
-                VisualScale = new Vector3(1.0f, 1.0f, 1.0f)
+                ShortSlotLabel = "2: Scraper",
+                Range = 4.0f,
+                Radius = 0.62f,
+                DamagePerTick = 1.25f,
+                TickInterval = 0.13f,
+                RecoilKick = 0.95f,
+                ShakeTrauma = 0.21f,
+                VisualScale = new Vector3(1.0f, 1.0f, 1.0f),
+                UseBareHandVisual = false
             },
             new()
             {
                 Name = "Tier 2: Wire Brush",
-                Range = 4.6f,
-                Radius = 0.95f,
-                DamagePerTick = 1.25f,
-                TickInterval = 0.095f,
+                ShortSlotLabel = "3: Brush",
+                Range = 5.0f,
+                Radius = 1.15f,
+                DamagePerTick = 1.65f,
+                TickInterval = 0.09f,
                 RecoilKick = 0.72f,
-                ShakeTrauma = 0.19f,
-                VisualScale = new Vector3(1.25f, 1.05f, 1.15f)
+                ShakeTrauma = 0.20f,
+                VisualScale = new Vector3(1.25f, 1.05f, 1.18f),
+                UseBareHandVisual = false
             },
             new()
             {
                 Name = "Tier 3: High-Pressure Water Jet",
-                Range = 7.0f,
-                Radius = 1.70f,
-                DamagePerTick = 1.80f,
-                TickInterval = 0.072f,
-                RecoilKick = 0.55f,
-                ShakeTrauma = 0.25f,
-                VisualScale = new Vector3(1.15f, 1.35f, 1.35f)
+                ShortSlotLabel = "4: WaterJet",
+                Range = 7.6f,
+                Radius = 2.05f,
+                DamagePerTick = 2.30f,
+                TickInterval = 0.07f,
+                RecoilKick = 0.52f,
+                ShakeTrauma = 0.26f,
+                VisualScale = new Vector3(1.18f, 1.38f, 1.38f),
+                UseBareHandVisual = false
             }
         };
 
         private InputAction _attackAction;
-        private readonly List<PoppedBarnacle> _poppedBuffer = new(128);
+        private readonly List<PoppedBarnacle> _poppedBuffer = new(256);
 
         private int _currentTierIndex;
         private float _tickCooldown;
@@ -83,15 +105,16 @@ namespace Barnacle.Prototypes.Step1
 
         public int CurrentTierIndex => _currentTierIndex;
         public int TierCount => tiers != null ? tiers.Length : 0;
-        public string CurrentToolName => tiers != null && tiers.Length > 0 ? tiers[_currentTierIndex].Name : "Scraper";
+        public string CurrentToolName => tiers != null && tiers.Length > 0 ? tiers[_currentTierIndex].Name : "Bare Hands";
         public bool AimingAtBarnacle { get; private set; }
         public float AimedBarnacleHp01 { get; private set; } = 1f;
         public bool IsScraping { get; private set; }
 
-        public string GetTierName(int index)
-        {
-            return tiers != null && index >= 0 && index < tiers.Length ? tiers[index].Name : $"Tier {index + 1}";
-        }
+        public string GetTierName(int index) =>
+            tiers != null && index >= 0 && index < tiers.Length ? tiers[index].Name : $"Tier {index}";
+
+        public string GetShortSlotLabel(int index) =>
+            tiers != null && index >= 0 && index < tiers.Length ? tiers[index].ShortSlotLabel : $"{index + 1}";
 
         public void WireReferences(
             UnderwaterPlayerController controller,
@@ -99,7 +122,9 @@ namespace Barnacle.Prototypes.Step1
             BarnaclePopFeedback feedback,
             Transform visualPivot,
             UpgradeShopManager shop = null,
-            DiverVitalsAndBag vitals = null)
+            DiverVitalsAndBag vitals = null,
+            GameObject handVisual = null,
+            GameObject bladeVisual = null)
         {
             playerController = controller;
             barnacleField = field;
@@ -107,6 +132,8 @@ namespace Barnacle.Prototypes.Step1
             toolVisualPivot = visualPivot;
             shopManager = shop;
             vitalsAndBag = vitals;
+            bareHandVisual = handVisual;
+            bladeToolVisual = bladeVisual;
         }
 
         private void Awake()
@@ -131,7 +158,7 @@ namespace Barnacle.Prototypes.Step1
                 shopManager.OnToolUnlocked += HandleToolUnlocked;
             }
 
-            ApplyToolVisualScale();
+            ApplyToolVisual();
         }
 
         private void OnDestroy()
@@ -142,10 +169,7 @@ namespace Barnacle.Prototypes.Step1
             }
         }
 
-        private void HandleToolUnlocked(int tierIndex)
-        {
-            TryEquipTier(tierIndex);
-        }
+        private void HandleToolUnlocked(int tierIndex) => TryEquipTier(tierIndex);
 
         public bool TryEquipTier(int index)
         {
@@ -153,23 +177,44 @@ namespace Barnacle.Prototypes.Step1
             if (shopManager != null && !shopManager.IsToolUnlocked(index)) return false;
 
             _currentTierIndex = index;
-            ApplyToolVisualScale();
+            ApplyToolVisual();
             return true;
         }
 
-        private void ApplyToolVisualScale()
+        private void ApplyToolVisual()
         {
-            if (toolVisualPivot == null || tiers == null || tiers.Length == 0) return;
-            Vector3 mult = tiers[_currentTierIndex].VisualScale;
-            if (mult == Vector3.zero) mult = Vector3.one;
-            toolVisualPivot.localScale = Vector3.Scale(_toolBaseScale, mult);
+            if (tiers == null || tiers.Length == 0) return;
+            ToolTierSpec spec = tiers[_currentTierIndex];
+
+            if (bareHandVisual != null) bareHandVisual.SetActive(spec.UseBareHandVisual);
+            if (bladeToolVisual != null) bladeToolVisual.SetActive(!spec.UseBareHandVisual);
+
+            if (toolVisualPivot != null)
+            {
+                Vector3 mult = spec.VisualScale;
+                if (mult == Vector3.zero) mult = Vector3.one;
+                toolVisualPivot.localScale = Vector3.Scale(_toolBaseScale, mult);
+            }
         }
 
         private void Update()
         {
-            if (shopManager != null && shopManager.IsShopOpen)
+            bool blocked = (shopManager != null && (shopManager.IsShopOpen || shopManager.IsCutscenePlaying)) ||
+                           (playerController != null && playerController.IsControlLocked);
+
+            if (toolVisualPivot != null)
+            {
+                bool showTool = !(playerController != null && playerController.IsControlLocked);
+                if (toolVisualPivot.gameObject.activeSelf != showTool)
+                {
+                    toolVisualPivot.gameObject.SetActive(showTool);
+                }
+            }
+
+            if (blocked)
             {
                 IsScraping = false;
+                AimingAtBarnacle = false;
                 return;
             }
 
@@ -186,6 +231,7 @@ namespace Barnacle.Prototypes.Step1
             if (kb.digit1Key.wasPressedThisFrame) TryEquipTier(0);
             else if (kb.digit2Key.wasPressedThisFrame) TryEquipTier(1);
             else if (kb.digit3Key.wasPressedThisFrame) TryEquipTier(2);
+            else if (kb.digit4Key.wasPressedThisFrame) TryEquipTier(3);
 
             Mouse mouse = Mouse.current;
             if (mouse != null)
@@ -221,11 +267,11 @@ namespace Barnacle.Prototypes.Step1
             Camera cam = playerController.PlayerCamera;
             Ray ray = new Ray(cam.transform.position, cam.transform.forward);
 
-            bool hitSurface = Physics.SphereCast(ray, 0.16f, out RaycastHit hit, spec.Range, scrapeSurfaceMask, QueryTriggerInteraction.Ignore);
+            bool hitSurface = Physics.SphereCast(ray, 0.18f, out RaycastHit hit, spec.Range, scrapeSurfaceMask, QueryTriggerInteraction.Ignore);
 
             if (hitSurface)
             {
-                AimingAtBarnacle = barnacleField.HasBarnacleNear(hit.point, Mathf.Max(0.45f, effectiveRadius * 0.8f), out float hp01);
+                AimingAtBarnacle = barnacleField.HasBarnacleNear(hit.point, Mathf.Max(0.45f, effectiveRadius * 0.85f), out float hp01);
                 AimedBarnacleHp01 = hp01;
             }
 
@@ -300,7 +346,7 @@ namespace Barnacle.Prototypes.Step1
             Vector3 targetPos = _toolRestPos + new Vector3(
                 idleSwayX - swing * 0.06f,
                 idleSwayY + swing * 0.03f,
-                swing * 0.11f);
+                swing * 0.12f);
 
             Quaternion targetRot = _toolRestRot * Quaternion.Euler(-swing * 22f, -swing * 12f, swing * 10f);
 

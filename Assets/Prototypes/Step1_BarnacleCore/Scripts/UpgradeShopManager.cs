@@ -15,7 +15,7 @@ namespace Barnacle.Prototypes.Step1
 
     /// <summary>
     /// Manages player gold, exponential stat upgrades (Cost = Base * r^n),
-    /// tool tier unlocks (Tier 1..3), and Barge Shop open/close state.
+    /// 4 tool tier unlocks starting from Tier 0 Bare Hands, and Dock Merchant Shop state.
     /// </summary>
     public class UpgradeShopManager : MonoBehaviour
     {
@@ -33,20 +33,21 @@ namespace Barnacle.Prototypes.Step1
         [Header("Stat Upgrade Curves (GDD: Base * r^n)")]
         [SerializeField] private StatUpgradeConfig[] statConfigs =
         {
-            new() { Type = UpgradeStatType.ScrapePower,   DisplayName = "Scraper Edge (Power)",   EffectSummary = "+35% Damage",        BaseCost = 30, GrowthRate = 1.22, MaxLevel = 15 },
-            new() { Type = UpgradeStatType.ScrapeRadius,  DisplayName = "Wide Sweep (Radius)",    EffectSummary = "+18% Scrape Radius", BaseCost = 45, GrowthRate = 1.25, MaxLevel = 10 },
+            new() { Type = UpgradeStatType.ScrapePower,   DisplayName = "Grip & Edge (Power)",    EffectSummary = "+35% Scrape Damage", BaseCost = 35, GrowthRate = 1.22, MaxLevel = 15 },
+            new() { Type = UpgradeStatType.ScrapeRadius,  DisplayName = "Wide Sweep (Radius)",    EffectSummary = "+18% Scrape Radius", BaseCost = 50, GrowthRate = 1.25, MaxLevel = 10 },
             new() { Type = UpgradeStatType.BagCapacity,   DisplayName = "Collection Net (Bag)",   EffectSummary = "x1.55 Bag Capacity", BaseCost = 25, GrowthRate = 1.22, MaxLevel = 12 },
             new() { Type = UpgradeStatType.OxygenTank,    DisplayName = "Oxygen Tank (O2)",       EffectSummary = "+15s Max Oxygen",    BaseCost = 35, GrowthRate = 1.20, MaxLevel = 10 },
             new() { Type = UpgradeStatType.SwimAndMagnet, DisplayName = "Fins & Magnet",          EffectSummary = "+12% Swim & Magnet", BaseCost = 40, GrowthRate = 1.22, MaxLevel = 10 }
         };
 
-        [Header("Tool Unlock Costs")]
-        [SerializeField] private double[] toolUnlockCosts = { 0, 250, 1200 };
+        [Header("Tool Unlock Costs (Starts with Tier 0: Bare Hands!)")]
+        [SerializeField] private double[] toolUnlockCosts = { 0, 80, 380, 1500 };
         [SerializeField] private string[] toolDescriptions =
         {
-            "Rusty Scraper — Single-cluster precision",
-            "Wire Brush — Fast circular scrubbing",
-            "High-Pressure Water Jet — Wide cone blast"
+            "Bare Hands — Pull barnacles one by one",
+            "Rusty Scraper — Sharp blade, faster continuous scrape",
+            "Wire Brush — Broad circular hull scrubber",
+            "High-Pressure Water Jet — Colossal hull-clearing blast"
         };
 
         [Header("References")]
@@ -58,6 +59,7 @@ namespace Barnacle.Prototypes.Step1
         public double Gold { get; private set; }
         public double LifetimeGold { get; private set; }
         public bool IsShopOpen { get; private set; }
+        public bool IsCutscenePlaying { get; set; }
 
         public event Action<int> OnToolUnlocked;
         public event Action OnUpgradesChanged;
@@ -65,11 +67,10 @@ namespace Barnacle.Prototypes.Step1
         public StatUpgradeConfig[] StatConfigs => statConfigs;
         public int ToolCount => toolUnlockCosts != null ? toolUnlockCosts.Length : 0;
 
-        // Computed live multipliers
         public float DamageMultiplier => 1f + GetStatLevel(UpgradeStatType.ScrapePower) * 0.35f;
         public float RadiusMultiplier => 1f + GetStatLevel(UpgradeStatType.ScrapeRadius) * 0.18f;
         public float MaxOxygen => 45f + GetStatLevel(UpgradeStatType.OxygenTank) * 15f;
-        public int MaxBagCapacity => Mathf.RoundToInt(35f * Mathf.Pow(1.55f, GetStatLevel(UpgradeStatType.BagCapacity)));
+        public int MaxBagCapacity => Mathf.RoundToInt(40f * Mathf.Pow(1.55f, GetStatLevel(UpgradeStatType.BagCapacity)));
         public float SwimSpeedMultiplier => 1f + GetStatLevel(UpgradeStatType.SwimAndMagnet) * 0.12f;
         public float MagnetSpeedMultiplier => 1f + GetStatLevel(UpgradeStatType.SwimAndMagnet) * 0.20f;
 
@@ -81,22 +82,28 @@ namespace Barnacle.Prototypes.Step1
         private void Awake()
         {
             _statLevels = new int[Enum.GetValues(typeof(UpgradeStatType)).Length];
-            _toolUnlocked = new bool[Mathf.Max(3, ToolCount)];
-            _toolUnlocked[0] = true; // Tier 1 Rusty Scraper starts unlocked
+            _toolUnlocked = new bool[Mathf.Max(4, ToolCount)];
+            _toolUnlocked[0] = true; // Tier 0 Bare Hands starts unlocked!
         }
 
         private void Update()
         {
+            if (IsCutscenePlaying)
+            {
+                if (IsShopOpen) SetShopOpen(false);
+                return;
+            }
+
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
-            if (kb.bKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)
-            {
-                SetShopOpen(!IsShopOpen);
-            }
-            else if (IsShopOpen && kb.escapeKey.wasPressedThisFrame)
+            if (IsShopOpen && (kb.escapeKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame || kb.bKey.wasPressedThisFrame))
             {
                 SetShopOpen(false);
+            }
+            else if (!IsShopOpen && (kb.bKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame))
+            {
+                SetShopOpen(true);
             }
         }
 
@@ -168,7 +175,7 @@ namespace Barnacle.Prototypes.Step1
 
         public string GetToolDescription(int tierIndex)
         {
-            return toolDescriptions != null && tierIndex >= 0 && tierIndex < toolDescriptions.Length ? toolDescriptions[tierIndex] : $"Tier {tierIndex + 1}";
+            return toolDescriptions != null && tierIndex >= 0 && tierIndex < toolDescriptions.Length ? toolDescriptions[tierIndex] : $"Tier {tierIndex}";
         }
 
         public bool TryUnlockTool(int tierIndex)

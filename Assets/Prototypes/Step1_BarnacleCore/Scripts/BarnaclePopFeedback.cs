@@ -67,6 +67,8 @@ namespace Barnacle.Prototypes.Step1
         private AudioClip _sellCoinClip;
         private AudioClip _upgradeClip;
         private AudioClip _oxygenBeepClip;
+        private AudioClip _foghornClip;
+        private AudioClip _contractFanfareClip;
 
         private float _lastPopTime;
         private float _lastSellTime;
@@ -103,6 +105,8 @@ namespace Barnacle.Prototypes.Step1
             _sellCoinClip = SynthesizeCoinClip();
             _upgradeClip = SynthesizeUpgradeClip();
             _oxygenBeepClip = SynthesizeOxygenBeepClip();
+            _foghornClip = SynthesizeFoghornClip();
+            _contractFanfareClip = SynthesizeContractFanfareClip();
 
             _voices = new AudioSource[VoicePoolSize];
             for (int i = 0; i < VoicePoolSize; i++)
@@ -132,6 +136,16 @@ namespace Barnacle.Prototypes.Step1
         {
             float pitch = Mathf.Lerp(1.28f, 0.92f, Mathf.Clamp01(oxygenRatio / 0.25f));
             PlayVoice(_oxygenBeepClip, pitch, 0.32f);
+        }
+
+        public void PlayShipFoghorn(float pitch = 1.0f)
+        {
+            PlayVoice(_foghornClip, pitch, 0.72f);
+        }
+
+        public void PlayContractComplete()
+        {
+            PlayVoice(_contractFanfareClip, 1.0f, 0.75f);
         }
 
         public void EmitPopped(List<PoppedBarnacle> popped, bool hitPearl, bool overflowDrop = false)
@@ -309,7 +323,7 @@ namespace Barnacle.Prototypes.Step1
                     }
                 }
 
-                f.Rotation = Quaternion.Euler(f.AngularVelocity * dt) * f.Rotation;
+                f.Rotation = Quaternion.Normalize(Quaternion.Euler(f.AngularVelocity * dt) * f.Rotation);
                 float shrink = f.Mode == FragmentMode.OverflowDrop
                     ? Mathf.Lerp(1f, 0.1f, f.Age / 1.35f)
                     : (f.Age > magnetDelay ? Mathf.Lerp(1f, 0.35f, (f.Age - magnetDelay) * 1.4f) : 1f);
@@ -417,6 +431,51 @@ namespace Barnacle.Prototypes.Step1
             return clip;
         }
 
+        private static AudioClip SynthesizeFoghornClip()
+        {
+            const int sampleRate = 44100;
+            const float duration = 1.65f;
+            int samples = Mathf.CeilToInt(sampleRate * duration);
+            float[] data = new float[samples];
+            for (int i = 0; i < samples; i++)
+            {
+                float t = i / (float)sampleRate;
+                float attack = Mathf.Clamp01(t / 0.18f);
+                float release = Mathf.Clamp01((duration - t) / 0.42f);
+                float env = attack * release;
+                // Deep brass ship horn harmonics (C2 + G2 + C3)
+                float s = Mathf.Sin(2f * Mathf.PI * 73.4f * t) * 0.55f +
+                          Mathf.Sin(2f * Mathf.PI * 110.0f * t) * 0.32f +
+                          Mathf.Sin(2f * Mathf.PI * 146.8f * t) * 0.22f +
+                          Mathf.Sin(2f * Mathf.PI * 220.0f * t) * 0.10f;
+                data[i] = Mathf.Clamp((float)System.Math.Tanh(s * 1.45) * env * 0.65f, -1f, 1f);
+            }
+            AudioClip clip = AudioClip.Create("ShipFoghorn", samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip SynthesizeContractFanfareClip()
+        {
+            const int sampleRate = 44100;
+            const float duration = 0.68f;
+            int samples = Mathf.CeilToInt(sampleRate * duration);
+            float[] data = new float[samples];
+            float[] notes = { 523.25f, 659.25f, 783.99f, 1046.50f }; // C5 E5 G5 C6
+            for (int i = 0; i < samples; i++)
+            {
+                float t = i / (float)sampleRate;
+                int nIdx = Mathf.Min(notes.Length - 1, Mathf.FloorToInt(t / 0.12f));
+                float localT = t - nIdx * 0.12f;
+                float env = Mathf.Exp(-localT * 6.5f) * Mathf.Clamp01((duration - t) / 0.12f);
+                float f = notes[nIdx];
+                data[i] = (Mathf.Sin(2f * Mathf.PI * f * t) * 0.72f + Mathf.Sin(2f * Mathf.PI * f * 2f * t) * 0.20f) * env * 0.7f;
+            }
+            AudioClip clip = AudioClip.Create("ContractFanfare", samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
         private void OnDestroy()
         {
             if (_fragmentMesh != null) Destroy(_fragmentMesh);
@@ -426,6 +485,8 @@ namespace Barnacle.Prototypes.Step1
             if (_sellCoinClip != null) Destroy(_sellCoinClip);
             if (_upgradeClip != null) Destroy(_upgradeClip);
             if (_oxygenBeepClip != null) Destroy(_oxygenBeepClip);
+            if (_foghornClip != null) Destroy(_foghornClip);
+            if (_contractFanfareClip != null) Destroy(_contractFanfareClip);
         }
     }
 }

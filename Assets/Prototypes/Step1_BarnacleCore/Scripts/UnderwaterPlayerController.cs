@@ -4,19 +4,27 @@ using UnityEngine.InputSystem;
 namespace Barnacle.Prototypes.Step1
 {
     /// <summary>
-    /// 1st-person 3D underwater swimming controller using Unity's New Input System.
-    /// Integrates with UpgradeShopManager (swim speed boost + shop pause) and DiverVitalsAndBag (barge teleport).
+    /// Seamless 1st-person Swim <-> Walk controller for the Harbor Cleaning Bay.
+    /// - Below waterline (Y < waterSurfaceY): responsive 3D 360-degree swimming (Space up, Ctrl down).
+    /// - Above waterline / on wooden dock & ramp: grounded 1st-person walking with gravity & Space jump!
+    /// Also respects Shop overlay & Cinemachine cutscene lock cleanly.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class UnderwaterPlayerController : MonoBehaviour
     {
-        [Header("Movement Tuning")]
-        [SerializeField] private float swimSpeed = 6.2f;
+        [Header("Swim Tuning")]
+        [SerializeField] private float swimSpeed = 6.4f;
         [SerializeField] private float boostMultiplier = 1.75f;
-        [SerializeField] private float verticalSpeed = 4.6f;
-        [SerializeField] private float acceleration = 11.0f;
-        [SerializeField] private float waterSurfaceY = 0.45f;
-        [SerializeField] private float seabedMinY = -9.6f;
+        [SerializeField] private float verticalSpeed = 4.8f;
+        [SerializeField] private float swimAcceleration = 11.0f;
+        [SerializeField] private float waterSurfaceY = 0.0f;
+        [SerializeField] private float seabedMinY = -11.4f;
+
+        [Header("Dock Walk Tuning")]
+        [SerializeField] private float walkSpeed = 5.8f;
+        [SerializeField] private float sprintWalkMultiplier = 1.45f;
+        [SerializeField] private float gravity = -18.5f;
+        [SerializeField] private float jumpVelocity = 6.6f;
 
         [Header("Camera & Feel")]
         [SerializeField] private Transform cameraPivot;
@@ -31,9 +39,9 @@ namespace Barnacle.Prototypes.Step1
 
         [Header("Underwater Atmosphere")]
         [SerializeField] private Color underwaterFogColor = new(0.06f, 0.34f, 0.42f, 1f);
-        [SerializeField] private float underwaterFogDensity = 0.026f;
-        [SerializeField] private Color surfaceFogColor = new(0.62f, 0.84f, 0.92f, 1f);
-        [SerializeField] private float surfaceFogDensity = 0.004f;
+        [SerializeField] private float underwaterFogDensity = 0.022f;
+        [SerializeField] private Color surfaceFogColor = new(0.66f, 0.86f, 0.94f, 1f);
+        [SerializeField] private float surfaceFogDensity = 0.0028f;
 
         [Header("References")]
         [SerializeField] private BarnaclePopFeedback popFeedback;
@@ -54,11 +62,17 @@ namespace Barnacle.Prototypes.Step1
         private Vector3 _cameraRestLocalPos;
         private Vector3 _spawnPosition;
         private Quaternion _spawnRotation;
-        private bool _wasUnderwater = true;
+        private bool _wasCameraUnderwater;
+        private bool _wasBodySwimming;
 
-        public bool IsUnderwater => transform.position.y < waterSurfaceY - 0.15f;
+        /// <summary>True when diver's head/body is submerged (oxygen drains).</summary>
+        public bool IsUnderwater => (cameraPivot != null ? cameraPivot.position.y : transform.position.y) < waterSurfaceY - 0.05f;
+        /// <summary>True when in 3D swimming mode rather than grounded dock walking.</summary>
+        public bool IsSwimming => transform.position.y < waterSurfaceY - 0.15f;
         public bool IsBoosting { get; private set; }
+        public bool IsControlLocked { get; set; }
         public Camera PlayerCamera => playerCamera;
+        public Transform CameraPivot => cameraPivot;
 
         public void WireReferences(Transform pivot, Camera cam, BarnaclePopFeedback feedback, UpgradeShopManager shop = null)
         {
@@ -92,19 +106,20 @@ namespace Barnacle.Prototypes.Step1
             {
                 _pitch = cameraPivot.localEulerAngles.x;
                 if (_pitch > 180f) _pitch -= 360f;
+                _cameraRestLocalPos = cameraPivot.localPosition;
             }
 
             if (playerCamera != null)
             {
                 playerCamera.fieldOfView = baseFov;
-                _cameraRestLocalPos = playerCamera.transform.localPosition;
             }
 
             LockCursor(true);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            ApplyAtmosphere(IsUnderwater, instant: true);
-            _wasUnderwater = IsUnderwater;
+            _wasCameraUnderwater = IsUnderwater;
+            _wasBodySwimming = IsSwimming;
+            ApplyAtmosphere(_wasCameraUnderwater, instant: true);
         }
 
         public void AddTrauma(float amount)
@@ -122,7 +137,7 @@ namespace Barnacle.Prototypes.Step1
             _controller.enabled = false;
             transform.position = targetPos;
             _yaw = targetYaw;
-            _pitch = 4f;
+            _pitch = 6f;
             _velocity = Vector3.zero;
             transform.rotation = Quaternion.Euler(0f, _yaw, 0f);
             if (cameraPivot != null) cameraPivot.localRotation = Quaternion.Euler(_pitch, 0f, 0f);
@@ -132,12 +147,13 @@ namespace Barnacle.Prototypes.Step1
         private void Update()
         {
             bool shopOpen = shopManager != null && shopManager.IsShopOpen;
+            bool blocked = shopOpen || IsControlLocked;
 
-            if (!shopOpen)
+            if (!blocked)
             {
                 HandleCursorToggle();
                 HandleLook();
-                HandleSwimMovement();
+                HandleMovement();
             }
             else
             {
@@ -199,56 +215,87 @@ namespace Barnacle.Prototypes.Step1
             }
         }
 
-        private void HandleSwimMovement()
+        private void HandleMovement()
         {
             Vector2 moveInput = _moveAction != null ? _moveAction.ReadValue<Vector2>() : Vector2.zero;
-            float verticalInput = 0f;
-
             Keyboard kb = Keyboard.current;
-            if ((_jumpAction != null && _jumpAction.IsPressed()) || (kb != null && kb.spaceKey.isPressed))
+            bool jumpHeld = (_jumpAction != null && _jumpAction.IsPressed()) || (kb != null && kb.spaceKey.isPressed);
+            bool jumpPressed = (_jumpAction != null && _jumpAction.WasPressedThisFrame()) || (kb != null && kb.spaceKey.wasPressedThisFrame);
+            bool crouchHeld = (_crouchAction != null && _crouchAction.IsPressed()) || (kb != null && (kb.leftCtrlKey.isPressed || kb.cKey.isPressed));
+            bool sprintHeld = (_sprintAction != null && _sprintAction.IsPressed()) || (kb != null && kb.leftShiftKey.isPressed);
+
+            // Detect swim vs walk mode: if grounded above water or standing on dock -> Walk; otherwise below waterline -> Swim!
+            bool swimming = transform.position.y < waterSurfaceY - 0.12f;
+
+            // Smooth surface step-out: if swimming near surface and pushing up/forward onto a ramp, allow gentle lift
+            if (swimming)
             {
-                verticalInput += 1f;
+                float verticalInput = (jumpHeld ? 1f : 0f) - (crouchHeld ? 1f : 0f);
+                bool hasMove = moveInput.sqrMagnitude > 0.01f || Mathf.Abs(verticalInput) > 0.01f;
+                IsBoosting = hasMove && sprintHeld;
+
+                float upgradeMult = shopManager != null ? shopManager.SwimSpeedMultiplier : 1f;
+                float speed = swimSpeed * upgradeMult * (IsBoosting ? boostMultiplier : 1f);
+
+                Transform basis = cameraPivot != null ? cameraPivot : transform;
+                Vector3 desiredDir = basis.forward * moveInput.y + transform.right * moveInput.x;
+                Vector3 desiredVel = desiredDir * speed + Vector3.up * (verticalInput * verticalSpeed * upgradeMult);
+
+                // If near surface and pressing Space, give a small water-hop boost to easily hop onto the dock!
+                if (transform.position.y > waterSurfaceY - 0.85f && jumpPressed)
+                {
+                    desiredVel.y = Mathf.Max(desiredVel.y, 6.2f);
+                }
+
+                _velocity = Vector3.Lerp(_velocity, desiredVel, 1f - Mathf.Exp(-swimAcceleration * Time.deltaTime));
+                _controller.Move(_velocity * Time.deltaTime);
+
+                // Clamp seabed floor
+                if (transform.position.y < seabedMinY)
+                {
+                    Vector3 p = transform.position;
+                    p.y = seabedMinY;
+                    _velocity.y = Mathf.Max(0f, _velocity.y);
+                    _controller.enabled = false;
+                    transform.position = p;
+                    _controller.enabled = true;
+                }
             }
-            if ((_crouchAction != null && _crouchAction.IsPressed()) || (kb != null && (kb.leftCtrlKey.isPressed || kb.cKey.isPressed)))
+            else
             {
-                verticalInput -= 1f;
+                // Grounded 1st-Person Walking on Wooden Harbor Dock / Ramp!
+                IsBoosting = false;
+                float speed = walkSpeed * (sprintHeld ? sprintWalkMultiplier : 1f);
+                Vector3 horiz = (transform.forward * moveInput.y + transform.right * moveInput.x);
+                if (horiz.sqrMagnitude > 1f) horiz.Normalize();
+
+                Vector3 targetHoriz = horiz * speed;
+                _velocity.x = Mathf.Lerp(_velocity.x, targetHoriz.x, 1f - Mathf.Exp(-16f * Time.deltaTime));
+                _velocity.z = Mathf.Lerp(_velocity.z, targetHoriz.z, 1f - Mathf.Exp(-16f * Time.deltaTime));
+
+                if (_controller.isGrounded)
+                {
+                    if (_velocity.y < 0f) _velocity.y = -2.2f;
+                    if (jumpPressed) _velocity.y = jumpVelocity;
+                }
+                else
+                {
+                    _velocity.y += gravity * Time.deltaTime;
+                }
+
+                _controller.Move(_velocity * Time.deltaTime);
             }
 
-            bool hasMove = moveInput.sqrMagnitude > 0.01f || Mathf.Abs(verticalInput) > 0.01f;
-            IsBoosting = hasMove && ((_sprintAction != null && _sprintAction.IsPressed()) || (kb != null && kb.leftShiftKey.isPressed));
-
-            float upgradeMult = shopManager != null ? shopManager.SwimSpeedMultiplier : 1f;
-            float speed = swimSpeed * upgradeMult * (IsBoosting ? boostMultiplier : 1f);
-
-            Transform basis = cameraPivot != null ? cameraPivot : transform;
-            Vector3 desiredDir = basis.forward * moveInput.y + transform.right * moveInput.x;
-            Vector3 desiredVel = desiredDir * speed + Vector3.up * (verticalInput * verticalSpeed * upgradeMult);
-
-            _velocity = Vector3.Lerp(_velocity, desiredVel, 1f - Mathf.Exp(-acceleration * Time.deltaTime));
-            _controller.Move(_velocity * Time.deltaTime);
-
-            Vector3 pos = transform.position;
-            if (pos.y > waterSurfaceY)
+            if (swimming != _wasBodySwimming)
             {
-                pos.y = waterSurfaceY;
-                _velocity.y = Mathf.Min(0f, _velocity.y);
-                _controller.enabled = false;
-                transform.position = pos;
-                _controller.enabled = true;
-            }
-            else if (pos.y < seabedMinY)
-            {
-                pos.y = seabedMinY;
-                _velocity.y = Mathf.Max(0f, _velocity.y);
-                _controller.enabled = false;
-                transform.position = pos;
-                _controller.enabled = true;
+                _wasBodySwimming = swimming;
+                if (popFeedback != null) popFeedback.PlayWaterSplash();
             }
         }
 
         private void UpdateCameraShake()
         {
-            if (playerCamera == null) return;
+            if (cameraPivot == null) return;
 
             float dt = Time.unscaledDeltaTime;
             if (_trauma > 0f)
@@ -259,26 +306,27 @@ namespace Barnacle.Prototypes.Step1
             float shake = _trauma * _trauma * shakeStrength;
             _shakeClock += dt * 42f;
 
-            float bobY = Mathf.Sin(Time.time * 1.8f) * 0.025f;
+            float bobY = IsSwimming ? Mathf.Sin(Time.time * 1.8f) * 0.025f : 0f;
             Vector3 shakeOffset = new Vector3(
                 Mathf.Sin(_shakeClock * 1.7f) * maxShakeOffset * shake,
                 Mathf.Sin(_shakeClock * 2.3f) * maxShakeOffset * shake + bobY,
                 0f);
 
-            playerCamera.transform.localPosition = _cameraRestLocalPos + shakeOffset;
-            playerCamera.transform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(_shakeClock * 1.3f) * maxShakeRoll * shake);
+            cameraPivot.localPosition = _cameraRestLocalPos + shakeOffset;
+            cameraPivot.localRotation = Quaternion.Euler(_pitch, 0f, Mathf.Sin(_shakeClock * 1.3f) * maxShakeRoll * shake);
         }
 
         private void UpdateAtmosphere()
         {
-            bool underwater = IsUnderwater;
-            if (underwater != _wasUnderwater)
+            // Check active main camera's actual world Y (works cleanly during Cinemachine cutscenes too!)
+            float camY = playerCamera != null ? playerCamera.transform.position.y : transform.position.y;
+            bool camUnderwater = camY < waterSurfaceY - 0.05f;
+            if (camUnderwater != _wasCameraUnderwater)
             {
-                _wasUnderwater = underwater;
-                if (popFeedback != null) popFeedback.PlayWaterSplash();
+                _wasCameraUnderwater = camUnderwater;
             }
 
-            ApplyAtmosphere(underwater, instant: false);
+            ApplyAtmosphere(camUnderwater, instant: false);
         }
 
         private void ApplyAtmosphere(bool underwater, bool instant)
@@ -294,7 +342,7 @@ namespace Barnacle.Prototypes.Step1
                 return;
             }
 
-            float t = 1f - Mathf.Exp(-8f * Time.deltaTime);
+            float t = 1f - Mathf.Exp(-9f * Time.deltaTime);
             RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, targetColor, t);
             RenderSettings.fogDensity = Mathf.Lerp(RenderSettings.fogDensity, targetDensity, t);
             if (playerCamera != null)
@@ -312,10 +360,9 @@ namespace Barnacle.Prototypes.Step1
         private void OnDisable()
         {
             _trauma = 0f;
-            if (playerCamera != null)
+            if (cameraPivot != null)
             {
-                playerCamera.transform.localPosition = _cameraRestLocalPos;
-                playerCamera.transform.localRotation = Quaternion.identity;
+                cameraPivot.localPosition = _cameraRestLocalPos;
             }
         }
     }
