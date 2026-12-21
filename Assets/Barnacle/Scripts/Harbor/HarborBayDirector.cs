@@ -13,7 +13,8 @@ namespace Barnacle.Harbor
     {
         PrefabWithUnderwaterHull = 0,
         SunkenSubmarine = 1,
-        LeviathanWhale = 2
+        LeviathanWhale = 2,
+        MegaCruiseLiner = 3
     }
 
     /// <summary>
@@ -56,6 +57,7 @@ namespace Barnacle.Harbor
             public DockSellHopper BaySellHopper;
             public Transform[] ExtraPillarTargets;
             public int PillarBarnacleCount;
+            public Vector3[] ExtraVesselOffsets; // e.g., Twin Trawlers side-by-side in Zone 2!
         }
 
         [Header("5 Fixed Harbor Map Zones")]
@@ -65,6 +67,9 @@ namespace Barnacle.Harbor
         [SerializeField] private Material hullRedMaterial;
         [SerializeField] private Material submarineMaterial;
         [SerializeField] private Material whaleMaterial;
+        [SerializeField] private Material cruiseWhiteMaterial;
+        [SerializeField] private Material cruiseNavyMaterial;
+        [SerializeField] private Material cruiseGoldMaterial;
 
         [Header("Cinemachine Zone Reveal Camera")]
         [SerializeField] private CinemachineCamera playerCinemachineCam;
@@ -81,8 +86,10 @@ namespace Barnacle.Harbor
 
         private GameObject[] _activeVessels;
         private MeshFilter[] _vesselMeshFilters;
+        private MeshFilter[][] _extraVesselMeshFilters;
         private bool[] _vesselSkipTopCap;
         private int[] _vesselHostIds;
+        private int[][] _extraHostIds;
         private int[] _pillarHostIds;
         private int[] _bayCycleCounts;
         private bool[] _clearedBannerShown;
@@ -109,12 +116,18 @@ namespace Barnacle.Harbor
             BarnaclePickupSystem pickup,
             HarborEconomyManager econ,
             HarborPlayerController player,
-            HarborVitalsAndBag vitals)
+            HarborVitalsAndBag vitals,
+            Material cruiseWhite = null,
+            Material cruiseNavy = null,
+            Material cruiseGold = null)
         {
             bays = bayConfigs;
             hullRedMaterial = hullRed;
             submarineMaterial = subMat;
             whaleMaterial = leviathanMat;
+            cruiseWhiteMaterial = cruiseWhite;
+            cruiseNavyMaterial = cruiseNavy;
+            cruiseGoldMaterial = cruiseGold;
             playerCinemachineCam = playerCam;
             cutsceneCinemachineCam = cutsceneCam;
             cutsceneLookTarget = lookTarget;
@@ -132,8 +145,10 @@ namespace Barnacle.Harbor
 
             _activeVessels = new GameObject[bays.Length];
             _vesselMeshFilters = new MeshFilter[bays.Length];
+            _extraVesselMeshFilters = new MeshFilter[bays.Length][];
             _vesselSkipTopCap = new bool[bays.Length];
             _vesselHostIds = new int[bays.Length];
+            _extraHostIds = new int[bays.Length][];
             _pillarHostIds = new int[bays.Length];
             _bayCycleCounts = new int[bays.Length];
             _clearedBannerShown = new bool[bays.Length];
@@ -258,6 +273,11 @@ namespace Barnacle.Harbor
             {
                 if (_vesselHostIds[bayIndex] > 0) barnacleField.RemoveHost(_vesselHostIds[bayIndex]);
                 if (_pillarHostIds[bayIndex] > 0) barnacleField.RemoveHost(_pillarHostIds[bayIndex]);
+                if (_extraHostIds[bayIndex] != null)
+                {
+                    for (int k = 0; k < _extraHostIds[bayIndex].Length; k++)
+                        if (_extraHostIds[bayIndex][k] > 0) barnacleField.RemoveHost(_extraHostIds[bayIndex][k]);
+                }
             }
 
             _bayCycleCounts[bayIndex]++;
@@ -464,6 +484,18 @@ namespace Barnacle.Harbor
                 barnacleTargetMeshFilter = CreateHullObject(root.transform, "LeviathanWhaleBody", whaleMesh, whaleMaterial);
                 skipTopCap = false;
             }
+            else if (cfg.VisualKind == VesselVisualKind.MegaCruiseLiner)
+            {
+                Mesh hullMesh = VesselMeshGenerator.CreateUnderwaterHullMesh(cfg.HullHalfWidth, cfg.HullDepth, cfg.HullHalfLength, $"MegaCruiseHull_{bayIndex}");
+                barnacleTargetMeshFilter = CreateHullObject(root.transform, "MegaCruiseLowerHull", hullMesh, hullRedMaterial);
+                VesselMeshGenerator.BuildMegaCruiseSuperstructure(
+                    root.transform, cfg.HullHalfWidth, cfg.HullDepth, cfg.HullHalfLength,
+                    cruiseWhiteMaterial ?? hullRedMaterial,
+                    cruiseNavyMaterial ?? submarineMaterial,
+                    hullRedMaterial,
+                    cruiseGoldMaterial ?? hullRedMaterial);
+                skipTopCap = true;
+            }
             else
             {
                 if (cfg.ShipPrefab != null)
@@ -478,6 +510,27 @@ namespace Barnacle.Harbor
                 Mesh hullMesh = VesselMeshGenerator.CreateUnderwaterHullMesh(cfg.HullHalfWidth, cfg.HullDepth, cfg.HullHalfLength, $"ShipHull_{bayIndex}");
                 barnacleTargetMeshFilter = CreateHullObject(root.transform, "UnderwaterHull", hullMesh, hullRedMaterial);
                 skipTopCap = true;
+            }
+
+            // Optional Extra Vessels in the same Dry-Dock Zone (e.g., Twin Fishing Trawlers in Zone 2!)
+            if (cfg.ExtraVesselOffsets != null && cfg.ExtraVesselOffsets.Length > 0)
+            {
+                _extraVesselMeshFilters[bayIndex] = new MeshFilter[cfg.ExtraVesselOffsets.Length];
+                _extraHostIds[bayIndex] = new int[cfg.ExtraVesselOffsets.Length];
+                for (int e = 0; e < cfg.ExtraVesselOffsets.Length; e++)
+                {
+                    var extraRoot = new GameObject($"ExtraVessel_{e + 1}");
+                    extraRoot.transform.SetParent(root.transform, false);
+                    extraRoot.transform.localPosition = cfg.ExtraVesselOffsets[e];
+                    if (cfg.ShipPrefab != null)
+                    {
+                        GameObject ev = Instantiate(cfg.ShipPrefab, extraRoot.transform);
+                        ev.transform.localPosition = new Vector3(0f, cfg.PrefabYOffset, 0f);
+                        ev.transform.localScale = Vector3.one * cfg.PrefabScale;
+                    }
+                    Mesh eh = VesselMeshGenerator.CreateUnderwaterHullMesh(cfg.HullHalfWidth, cfg.HullDepth, cfg.HullHalfLength, $"ExtraShipHull_{bayIndex}_{e}");
+                    _extraVesselMeshFilters[bayIndex][e] = CreateHullObject(extraRoot.transform, "UnderwaterHull", eh, hullRedMaterial);
+                }
             }
 
             _activeVessels[bayIndex] = root;
@@ -495,10 +548,13 @@ namespace Barnacle.Harbor
 
             if (barnacleField == null || _vesselMeshFilters[bayIndex] == null) return;
 
+            int extraCount = _extraVesselMeshFilters[bayIndex] != null ? _extraVesselMeshFilters[bayIndex].Length : 0;
+            int perVesselVisual = Mathf.Max(200, cfg.VisualBarnacleCount / (1 + extraCount));
+
             _vesselHostIds[bayIndex] = barnacleField.RegisterMeshHost(
                 bayIndex,
                 _vesselMeshFilters[bayIndex],
-                cfg.VisualBarnacleCount,
+                perVesselVisual,
                 cfg.CountWeightPerBarnacle * weightScale,
                 cfg.GoldPerBarnacle * goldScale,
                 cfg.BarnacleHp * hpScale,
@@ -507,6 +563,26 @@ namespace Barnacle.Harbor
                 seed: 4214 + bayIndex * 311 + cycle * 47,
                 skipUpwardTopCap: _vesselSkipTopCap[bayIndex],
                 startMoving: false);
+
+            if (extraCount > 0)
+            {
+                for (int e = 0; e < extraCount; e++)
+                {
+                    if (_extraVesselMeshFilters[bayIndex][e] == null) continue;
+                    _extraHostIds[bayIndex][e] = barnacleField.RegisterMeshHost(
+                        bayIndex,
+                        _extraVesselMeshFilters[bayIndex][e],
+                        perVesselVisual,
+                        cfg.CountWeightPerBarnacle * weightScale,
+                        cfg.GoldPerBarnacle * goldScale,
+                        cfg.BarnacleHp * hpScale,
+                        cfg.ScaleMin,
+                        cfg.ScaleMax,
+                        seed: 6214 + bayIndex * 311 + e * 97 + cycle * 47,
+                        skipUpwardTopCap: _vesselSkipTopCap[bayIndex],
+                        startMoving: false);
+                }
+            }
 
             if (cfg.ExtraPillarTargets != null && cfg.ExtraPillarTargets.Length > 0 && cfg.PillarBarnacleCount > 0)
             {
@@ -517,8 +593,8 @@ namespace Barnacle.Harbor
                     cfg.CountWeightPerBarnacle * weightScale,
                     cfg.GoldPerBarnacle * goldScale,
                     cfg.BarnacleHp * 0.85f * hpScale,
-                    minY: -6.5f,
-                    maxY: -0.25f,
+                    minY: 1.25f,
+                    maxY: 4.85f,
                     seed: 9001 + bayIndex * 71 + cycle * 19);
             }
         }

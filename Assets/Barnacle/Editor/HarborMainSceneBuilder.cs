@@ -15,14 +15,13 @@ using Barnacle.UI;
 namespace Barnacle.Editor
 {
     /// <summary>
-    /// Builds the handcrafted Coastal Boatyard & 5-Zone Open Harbor scene (`Assets/Barnacle/Scenes/Harbor_Main.unity`):
-    /// - Stylized maritime skybox, animated coastal turquoise-to-sapphire water shader, coastal cliffs,
-    ///   pine forest, red-and-white Lighthouse, stone breakwaters, horizon islands, and fluffy clouds
-    /// - Detailed multi-plank Timber Boatyard Pier with workshop awning, glowing lanterns, mooring bollards,
-    ///   tire bumpers, life rings, wooden pier extensions, and moored rowboats
-    /// - Physically grounded Dry-Dock Slipway (haul-out rails, winch drum, keel cribbing with 1.10m crouch clearance!)
-    /// - 5 permanently placed Zones (no absurd water-to-dock sliding ships!) with ultra-dense edge-to-edge
-    ///   4-volcano fused barnacle carpets!
+    /// Builds the MASSIVE 100% Land 5-Zone Coastal Dry-Dock Shipyard scene (`Assets/Barnacle/Scenes/Harbor_Main.unity`):
+    /// - Zone 1 (Z=-18..24): South Boatyard Slipway — Coastal Yacht (~2,200 barnacles)
+    /// - Zone 2 (Z=25..78): Twin Trawler Dry-Dock Terrace — 2 Fishing Trawlers + Pilings (~14,000 barnacles)
+    /// - Zone 3 (Z=79..148): Cargo Freighter Dry-Dock + 3-Story Scaffolding (~85,000 barnacles)
+    /// - Zone 4 (Z=149..208): Covered Steel Submarine Hangar + 2-Tier Catwalks (~240,000 barnacles)
+    /// - Zone 5 (Z=209..308): GRAND 4-DECK MEGA CRUISE LINER PLAZA (~500,000 barnacles -> Total ~841,000+!)
+    /// - 100% Solid Collisions, Instant [E] Sell Bins in every Zone, 100%-Clear Physical Gates, Jump Pads!
     /// </summary>
     public static class HarborMainSceneBuilder
     {
@@ -39,7 +38,7 @@ namespace Barnacle.Editor
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // 1. Stylized Maritime Sunlit Skybox & Warm Coastal Lighting
+            // 1. Stylized Maritime Sunlit Skybox & Lighting
             var lightGo = new GameObject("Directional Light");
             var sun = lightGo.AddComponent<Light>();
             sun.type = LightType.Directional;
@@ -57,13 +56,13 @@ namespace Barnacle.Editor
             }
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.52f, 0.80f, 0.92f);
-            RenderSettings.ambientEquatorColor = new Color(0.32f, 0.56f, 0.64f);
-            RenderSettings.ambientGroundColor = new Color(0.18f, 0.30f, 0.34f);
+            RenderSettings.ambientSkyColor = new Color(0.54f, 0.80f, 0.92f);
+            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.56f, 0.64f);
+            RenderSettings.ambientGroundColor = new Color(0.20f, 0.30f, 0.34f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = new Color(0.76f, 0.89f, 0.94f);
-            RenderSettings.fogDensity = 0.0018f;
+            RenderSettings.fogDensity = 0.0012f;
 
             // 2. Cohesive Stylized Low-Poly URP Material Palette
             Material sandMat = CreateMat("M_HarborSeabed", new Color(0.84f, 0.76f, 0.56f), 0.12f);
@@ -76,12 +75,13 @@ namespace Barnacle.Editor
             Material ropeTanMat = CreateMat("M_RopeTan", new Color(0.76f, 0.64f, 0.42f), 0.10f);
             Material lifeRingRedMat = CreateMat("M_MaritimeRed", new Color(0.86f, 0.24f, 0.18f), 0.25f);
             Material whitePaintMat = CreateMat("M_MaritimeWhite", new Color(0.95f, 0.94f, 0.90f), 0.22f);
+            Material cruiseNavyMat = CreateMetallicMat("M_CruiseNavyGlass", new Color(0.10f, 0.18f, 0.30f), 0.20f, 0.82f);
             Material cliffRockMat = CreateMat("M_CoastalCliffRock", new Color(0.56f, 0.53f, 0.48f), 0.10f);
             Material grassMat = CreateMat("M_CoastalGrass", new Color(0.36f, 0.64f, 0.32f), 0.12f);
             Material concreteMat = CreateMat("M_HarborConcrete", new Color(0.66f, 0.65f, 0.62f), 0.14f);
             Material cloudWhiteMat = CreateEmissiveMat("M_CloudWhite", new Color(0.98f, 0.98f, 0.97f), new Color(0.35f, 0.35f, 0.38f));
             Material lanternGlowMat = CreateEmissiveMat("M_LanternGlow", new Color(1.0f, 0.92f, 0.62f), new Color(1.0f, 0.80f, 0.35f) * 2.2f);
-            Material greenBeaconMat = CreateEmissiveMat("M_BeaconGreen", new Color(0.24f, 0.92f, 0.46f), new Color(0.20f, 0.90f, 0.42f) * 1.8f);
+            Material greenBeaconMat = CreateEmissiveMat("M_BeaconGreen", new Color(0.24f, 0.92f, 0.46f), new Color(0.20f, 0.90f, 0.42f) * 1.6f);
             Material hullRedMat = CreateMat("M_HullAntiFoulingRed", new Color(0.80f, 0.24f, 0.18f), 0.26f);
             Material submarineMat = CreateMat("M_SunkenSubmarine", new Color(0.20f, 0.29f, 0.34f), 0.32f);
             Material whaleMat = CreateMat("M_LeviathanWhale", new Color(0.14f, 0.36f, 0.54f), 0.28f);
@@ -94,48 +94,30 @@ namespace Barnacle.Editor
             Material toolWoodMat = CreateMat("M_ToolHandleWood", new Color(0.68f, 0.42f, 0.22f), 0.28f);
             Material toolSteelMat = CreateMetallicMat("M_ToolBladeSteel", new Color(0.84f, 0.87f, 0.90f), 0.82f, 0.72f);
             Material toolBrassMat = CreateMetallicMat("M_ToolAccentOrange", new Color(0.95f, 0.52f, 0.14f), 0.35f, 0.55f);
-            Material toolBristleMat = CreateMat("M_ToolWireBristle", new Color(0.32f, 0.30f, 0.28f), 0.20f);
             Material barnacleMat = CreateBarnacleInstancedMat("M_BarnacleProductionInstanced");
 
-            // 3. Expansive Stylized Ocean & Seabed
-            var envRoot = new GameObject("OpenHarborEnvironment");
+            // 3. Expansive Scenic Ocean Backdrop bordering the East side of the 330m Shipyard
+            var envRoot = new GameObject("MegaShipyardEnvironment");
 
             var seabed = GameObject.CreatePrimitive(PrimitiveType.Plane);
             seabed.name = "HarborSeabed";
             seabed.transform.SetParent(envRoot.transform);
-            seabed.transform.position = new Vector3(36f, -12f, 4f);
-            seabed.transform.localScale = new Vector3(60f, 1f, 60f);
+            seabed.transform.position = new Vector3(45f, -12f, 150f);
+            seabed.transform.localScale = new Vector3(90f, 1f, 95f);
             seabed.GetComponent<MeshRenderer>().sharedMaterial = sandMat;
 
             var waterTop = GameObject.CreatePrimitive(PrimitiveType.Plane);
             waterTop.name = "WaterSurface";
             waterTop.transform.SetParent(envRoot.transform);
-            waterTop.transform.position = new Vector3(45f, 0f, 4f);
-            waterTop.transform.localScale = new Vector3(70f, 1f, 70f);
+            waterTop.transform.position = new Vector3(55f, -0.35f, 150f);
+            waterTop.transform.localScale = new Vector3(110f, 1f, 110f);
             Object.DestroyImmediate(waterTop.GetComponent<Collider>());
             waterTop.GetComponent<MeshRenderer>().sharedMaterial = waterMat;
 
-            // 4. Main Boatyard Pier Base Collider + Swim-Up Ramp + Handcrafted Environment Architecture!
-            var dockRoot = new GameObject("MainHarborDock");
+            // 4. Build the 330m 100% Walkable Land 5-Zone Shipyard Complex + 4-Deck Cruise Scaffolding!
+            var dockRoot = new GameObject("MegaShipyard_5Zones");
             dockRoot.transform.SetParent(envRoot.transform);
 
-            var mainDeck = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            mainDeck.name = "DockDeckFloor";
-            mainDeck.transform.SetParent(dockRoot.transform);
-            mainDeck.transform.position = new Vector3(-11f, 0.85f, 0f);
-            mainDeck.transform.localScale = new Vector3(14f, 0.40f, 36f); // Top Y = 1.05, Edge X = -4.0
-            mainDeck.GetComponent<MeshRenderer>().sharedMaterial = pilingWoodMat;
-
-            var swimRamp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            swimRamp.name = "GentleSwimUpRamp";
-            swimRamp.transform.SetParent(dockRoot.transform);
-            swimRamp.transform.position = new Vector3(0.25f, -0.18f, -4.5f);
-            swimRamp.transform.rotation = Quaternion.Euler(0f, 0f, 14.5f);
-            swimRamp.transform.localScale = new Vector3(9.4f, 0.30f, 5.2f);
-            swimRamp.GetComponent<MeshRenderer>().sharedMaterial = dockWoodMat;
-
-            // Build the entire rich Steam-indie Coastal Headland, Lighthouse, Breakwaters, Clouds,
-            // Slatted Timber Pier, Workshop Awning, Lanterns, Bollards, Dry-Dock Slipway Cradle & Rowboats!
             var envPalette = new HarborEnvironmentBuilder.Palette
             {
                 PlankWarm = dockWoodMat,
@@ -156,93 +138,13 @@ namespace Barnacle.Editor
                 GreenBeacon = greenBeaconMat,
                 RedBeacon = lockedBuoyMat
             };
-            HarborEnvironmentBuilder.BuildFullBoatyardAndHarbor(envRoot.transform, dockRoot.transform, envPalette);
+            var hooks = HarborEnvironmentBuilder.BuildMegaShipyardComplex(envRoot.transform, dockRoot.transform, envPalette);
 
-            // Zone 1 Underwater Barnacle-Covered Wooden Pier Pilings (원기둥!)
-            var bay0Pilings = new List<Transform>();
-            Vector3[] bay0PilingCoords =
-            {
-                new(-4.2f, -5.0f, -15.5f),
-                new(-4.2f, -5.0f, -12.0f),
-                new(-4.2f, -5.0f, -8.5f),
-                new(-4.2f, -5.0f, -1.2f),
-                new(14.0f, -5.0f, 3.5f),
-                new(14.0f, -5.0f, 14.5f)
-            };
-            for (int i = 0; i < bay0PilingCoords.Length; i++)
-            {
-                var p = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                p.name = $"Bay0_WoodenPiling_{i + 1:00}";
-                p.transform.SetParent(dockRoot.transform);
-                p.transform.position = bay0PilingCoords[i];
-                p.transform.localScale = new Vector3(1.15f, 6.2f, 1.15f);
-                p.GetComponent<MeshRenderer>().sharedMaterial = pilingWoodMat;
-                bay0Pilings.Add(p.transform);
-            }
-
-            // Zone 3 Steel Container Terminal Pilings (원기둥!)
-            var bay2Pilings = new List<Transform>();
-            Vector3[] bay2PilingCoords =
-            {
-                new(25f, -5.0f, -38f),
-                new(25f, -5.0f, -18f),
-                new(47f, -5.0f, -38f),
-                new(47f, -5.0f, -18f),
-            };
-            for (int i = 0; i < bay2PilingCoords.Length; i++)
-            {
-                var p = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                p.name = $"Bay2_SteelPiling_{i + 1:00}";
-                p.transform.SetParent(dockRoot.transform);
-                p.transform.position = bay2PilingCoords[i];
-                p.transform.localScale = new Vector3(1.6f, 7.0f, 1.6f);
-                p.GetComponent<MeshRenderer>().sharedMaterial = steelPilingMat;
-                bay2Pilings.Add(p.transform);
-            }
-
-            // 5. Dock HQ Visual Expansion Tiers (Lv.1 Cozy Shack -> Lv.5 Mega Port Terminal)
+            // 5. Cozy Zone 1 Workshop Shack
             var hqRoot = new GameObject("DockHQ_Buildings");
             hqRoot.transform.SetParent(envRoot.transform);
-
             InstantiatePrefab("Assets/RPGPP_LT/Prefabs/Exterior/Wood_path/rpgpp_lt_shed_wood_01.prefab", hqRoot.transform, "HQ_Lv1_WoodShack",
-                new Vector3(-12.5f, 1.05f, -2.5f), Quaternion.Euler(0, 90, 0), Vector3.one * 1.15f);
-            InstantiatePrefab("Assets/RPGPP_LT/Prefabs/Props/Containers/rpgpp_lt_barrel_01.prefab", hqRoot.transform, "DockBarrel_01",
-                new Vector3(-9.5f, 1.05f, 0.8f), Quaternion.Euler(0, 15, 0), Vector3.one * 1.05f);
-            InstantiatePrefab("Assets/RPGPP_LT/Prefabs/Props/Containers/rpgpp_lt_crate_01.prefab", hqRoot.transform, "DockCrate_01",
-                new Vector3(-5.8f, 1.05f, 0.5f), Quaternion.Euler(0, -12, 0), Vector3.one * 1.10f);
-
-            var lv2Objs = new List<GameObject>();
-            AddIfNotNull(lv2Objs, InstantiatePrefab("Assets/JC_LP_MegaCity/Prefabs/IndustrialProps/SM_IndustrialProps_ShippingContainer_01.prefab", hqRoot.transform, "HQ_Lv2_Container01",
-                new Vector3(-14.5f, 1.05f, 8.5f), Quaternion.Euler(0, 0, 0), Vector3.one * 0.9f));
-            AddIfNotNull(lv2Objs, InstantiatePrefab("Assets/JC_LP_MegaCity/Prefabs/IndustrialProps/SM_IndustrialProps_ShippingContainer_02.prefab", hqRoot.transform, "HQ_Lv2_Container02",
-                new Vector3(-14.5f, 1.05f, -11.5f), Quaternion.Euler(0, 12, 0), Vector3.one * 0.9f));
-
-            var lv3Objs = new List<GameObject>();
-            AddIfNotNull(lv3Objs, InstantiatePrefab("Assets/JC_LP_MegaCity/Prefabs/IndustrialProps/SM_IndustrialProps_TowerCrane_01.prefab", hqRoot.transform, "HQ_Lv3_TowerCrane",
-                new Vector3(-16.0f, 1.05f, 14.0f), Quaternion.Euler(0, 45, 0), Vector3.one * 0.72f));
-
-            var lv4Objs = new List<GameObject>();
-            AddIfNotNull(lv4Objs, InstantiatePrefab("Assets/JC_LP_MegaCity/Prefabs/Buildings/SM_Buildings_Warehouse_01.prefab", hqRoot.transform, "HQ_Lv4_Warehouse",
-                new Vector3(-22.0f, 1.05f, -12.0f), Quaternion.Euler(0, 90, 0), Vector3.one * 0.95f));
-
-            var lv5Objs = new List<GameObject>();
-            AddIfNotNull(lv5Objs, InstantiatePrefab("Assets/JC_LP_MegaCity/Prefabs/Buildings/SM_Buildings_Port_04.prefab", hqRoot.transform, "HQ_Lv5_PortTerminal",
-                new Vector3(-23.0f, 1.05f, 12.0f), Quaternion.Euler(0, 90, 0), Vector3.one * 1.05f));
-
-            InstantiatePrefab("Assets/JC_LP_MegaCity/Prefabs/Buildings/SM_Buildings_Port_02.prefab", envRoot.transform, "HorizonHarborPort",
-                new Vector3(-18.0f, 0.5f, 56.0f), Quaternion.Euler(0, 145, 0), Vector3.one * 1.15f);
-
-            // Underwater Seafloor Boulders
-            Vector3[] rockCoords =
-            {
-                new(6, -11.8f, -15), new(22, -11.8f, -8), new(18, -11.8f, 18),
-                new(42, -11.8f, 6),  new(60, -11.8f, -24), new(68, -11.8f, 16)
-            };
-            for (int i = 0; i < rockCoords.Length; i++)
-            {
-                InstantiatePrefab("Assets/RPGPP_LT/Prefabs/Nature/Rocks/rpgpp_lt_rock_01.prefab", envRoot.transform, $"SeafloorRock_{i + 1:00}",
-                    rockCoords[i], Quaternion.Euler(0, i * 63f, 0), Vector3.one * (2.4f + (i % 3) * 0.6f));
-            }
+                new Vector3(-12.5f, 1.05f, -2.5f), Quaternion.Euler(0, 90, 0), Vector3.one * 1.15f, addCollider: true);
 
             // 6. Core Systems
             var sysRoot = new GameObject("HarborSystems");
@@ -264,10 +166,7 @@ namespace Barnacle.Editor
             var economy = econGo.AddComponent<HarborEconomyManager>();
             economy.WireReferences(pickupSystem);
 
-            var hqUpgrader = hqRoot.AddComponent<DockHqVisualUpgrader>();
-            hqUpgrader.WireReferences(economy, lv2Objs.ToArray(), lv3Objs.ToArray(), lv4Objs.ToArray(), lv5Objs.ToArray());
-
-            // 7. Player Rig & Cinemachine 3 Setup (Spawns on the sunlit Boatyard Pier facing the Dry-Docked Yacht!)
+            // 7. Player Rig & Cinemachine 3 Setup (Spawns on Zone 1 Wooden Pier facing the Coastal Yacht!)
             var playerGo = new GameObject("PlayerRig");
             playerGo.transform.position = new Vector3(-4.2f, 2.0f, 1.5f);
             playerGo.transform.rotation = Quaternion.Euler(0, 48, 0);
@@ -275,8 +174,8 @@ namespace Barnacle.Editor
             var cc = playerGo.AddComponent<CharacterController>();
             cc.radius = 0.40f;
             cc.height = 1.75f;
-            cc.stepOffset = 0.50f;
-            cc.slopeLimit = 50f;
+            cc.stepOffset = 0.55f;
+            cc.slopeLimit = 52f;
 
             var pivotGo = new GameObject("CameraPivot");
             pivotGo.transform.SetParent(playerGo.transform, false);
@@ -288,10 +187,9 @@ namespace Barnacle.Editor
             camGo.transform.rotation = pivotGo.transform.rotation;
             var cam = camGo.AddComponent<Camera>();
             cam.nearClipPlane = 0.08f;
-            cam.farClipPlane = 500f;
+            cam.farClipPlane = 650f;
             cam.fieldOfView = 82f;
             cam.clearFlags = CameraClearFlags.Skybox;
-            cam.backgroundColor = new Color(0.68f, 0.87f, 0.96f);
             camGo.AddComponent<AudioListener>();
 
             var urpCamType = System.Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
@@ -306,7 +204,7 @@ namespace Barnacle.Editor
             cmPlayer.Priority = 10;
             cmPlayer.Lens.FieldOfView = 82f;
             cmPlayer.Lens.NearClipPlane = 0.08f;
-            cmPlayer.Lens.FarClipPlane = 500f;
+            cmPlayer.Lens.FarClipPlane = 650f;
 
             var lookTargetGo = new GameObject("CutsceneLookTarget");
             lookTargetGo.transform.position = new Vector3(6.2f, 4.0f, 9.0f);
@@ -317,12 +215,12 @@ namespace Barnacle.Editor
             cmCutscene.Priority = 5;
             cmCutscene.Lens.FieldOfView = 52f;
             cmCutscene.Lens.NearClipPlane = 0.2f;
-            cmCutscene.Lens.FarClipPlane = 500f;
+            cmCutscene.Lens.FarClipPlane = 650f;
             cmCutscene.LookAt = lookTargetGo.transform;
             var composer = cmCutsceneGo.AddComponent<CinemachineRotationComposer>();
             composer.Damping = new Vector2(0.8f, 0.8f);
 
-            // Tool Pivot with 4 Custom Low-Poly Scraping Tools (Tier 0: Rounded Putty Scraper '껌칼' -> Tier 3: Hydro-Jet!)
+            // 5 Custom Low-Poly Shipyard Tools (Putty -> Wide -> Vacuum -> HydroJet -> Blast Cannon!)
             var toolPivot = new GameObject("ToolVisualPivot");
             toolPivot.transform.SetParent(camGo.transform, false);
             toolPivot.transform.localPosition = new Vector3(0.30f, -0.24f, 0.54f);
@@ -356,66 +254,40 @@ namespace Barnacle.Editor
             var toolCtrl = playerGo.AddComponent<HarborToolController>();
             toolCtrl.WireReferences(playerCtrl, barnacleField, pickupSystem, economy, toolPivot.transform, tierVisuals, null, vitals);
 
-            // 8. KayKit Engineer Harbor Mechanic under Workshop Awning, Dock Ladders, Sell Chute & Brass Bell
+            // Wire Jump Pads built on Zone 3, Zone 4 & Zone 5 scaffolding towers!
+            if (hooks.JumpPadPositions != null)
+            {
+                for (int i = 0; i < hooks.JumpPadPositions.Length; i++)
+                {
+                    var jpGo = new GameObject($"ShipyardJumpPad_{i + 1:00}");
+                    jpGo.transform.SetParent(sysRoot.transform);
+                    jpGo.transform.position = hooks.JumpPadPositions[i];
+                    var jp = jpGo.AddComponent<ShipyardJumpPad>();
+                    jp.WireReferences(15.0f, playerGo.transform, playerCtrl, pickupSystem);
+                    EditorUtility.SetDirty(jp);
+                }
+            }
+
+            // 8. KayKit Engineer Mechanic + 5 Instant [E] Sell Bins (one per Zone!) + Harbor Bell
             var merchantGo = new GameObject("HarborMechanic_MerchantNPC");
             merchantGo.transform.position = new Vector3(-8.8f, 1.05f, -2.5f);
             merchantGo.transform.rotation = Quaternion.Euler(0, 90, 0);
             InstantiatePrefab(
                 "Assets/KayKit/Characters/KayKit - Adventurers (for Unity)/Prefabs/Characters/Engineer.prefab",
-                merchantGo.transform, "EngineerVisual", new Vector3(0, 0.10f, 0), Quaternion.identity, Vector3.one * 0.78f);
+                merchantGo.transform, "EngineerVisual", new Vector3(0, 0.10f, 0), Quaternion.identity, Vector3.one * 0.78f, addCollider: false);
             var merchantNpc = merchantGo.AddComponent<DockMerchantNpc>();
             merchantNpc.WireReferences(playerGo.transform, economy, merchantGo.transform);
 
-            // 2 Yellow Dockside Climb Ladders ([E] climb straight onto dock from water!)
-            var ladders = new List<DockLadderTrigger>();
-            Vector3[] ladderCoords = { new(-3.85f, -0.35f, -11.5f), new(14.45f, -0.35f, 9.0f) };
-            Vector3[] ladderExits = { new(-5.6f, 2.0f, -11.5f), new(12.6f, 2.0f, 9.0f) };
-            for (int i = 0; i < ladderCoords.Length; i++)
-            {
-                var ladGo = new GameObject($"DockLadder_{i + 1:00}");
-                ladGo.transform.position = ladderCoords[i];
+            // Instant [E] Sell Bin in EVERY Dry-Dock Zone!
+            DockSellHopper z1Sell = CreateDetailedDockSellHopper("Zone1_SellBin", new Vector3(-4.8f, 1.05f, -1.2f), 0, 5.0f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, steelPilingMat, goldBeaconMat);
+            DockSellHopper z2Sell = CreateDetailedDockSellHopper("Zone2_SellBin", new Vector3(5.0f, 1.05f, 30.5f), 1, 5.2f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, steelPilingMat, goldBeaconMat);
+            DockSellHopper z3Sell = CreateDetailedDockSellHopper("Zone3_SellBin", new Vector3(5.0f, 1.05f, 85.0f), 2, 5.5f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, steelPilingMat, goldBeaconMat);
+            DockSellHopper z4Sell = CreateDetailedDockSellHopper("Zone4_SellBin", new Vector3(5.0f, 1.05f, 155.0f), 3, 5.5f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, steelPilingMat, goldBeaconMat);
+            DockSellHopper z5Sell = CreateDetailedDockSellHopper("Zone5_SellBin", new Vector3(5.0f, 1.05f, 216.0f), 4, 6.0f, playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, steelPilingMat, goldBeaconMat);
 
-                for (int r = -1; r <= 1; r += 2)
-                {
-                    var rail = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    rail.transform.SetParent(ladGo.transform, false);
-                    rail.transform.localPosition = new Vector3(0f, -0.4f, r * 0.35f);
-                    rail.transform.localScale = new Vector3(0.10f, 3.6f, 0.10f);
-                    Object.DestroyImmediate(rail.GetComponent<Collider>());
-                    rail.GetComponent<MeshRenderer>().sharedMaterial = ladderYellowMat;
-                }
-                for (int step = 0; step < 6; step++)
-                {
-                    var rung = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    rung.transform.SetParent(ladGo.transform, false);
-                    rung.transform.localPosition = new Vector3(0f, -1.6f + step * 0.52f, 0f);
-                    rung.transform.localScale = new Vector3(0.08f, 0.08f, 0.70f);
-                    Object.DestroyImmediate(rung.GetComponent<Collider>());
-                    rung.GetComponent<MeshRenderer>().sharedMaterial = ladderYellowMat;
-                }
-
-                var topDest = new GameObject("TopExit");
-                topDest.transform.SetParent(ladGo.transform, false);
-                topDest.transform.position = ladderExits[i];
-                topDest.transform.rotation = Quaternion.Euler(0, i == 0 ? 90 : -90, 0);
-
-                var trig = ladGo.AddComponent<DockLadderTrigger>();
-                trig.WireReferences(topDest.transform, playerCtrl, economy);
-                ladders.Add(trig);
-            }
-
-            // Detailed Wooden Sell Chute Hopper (Zone 1) + Field Sell Buoys (Zones 2..5)
-            DockSellHopper mainSellHopper = CreateDetailedDockSellHopper("MainDockSellHopper", new Vector3(-5.2f, 1.05f, -0.8f), 0, 5.5f,
-                playerGo.transform, vitals, economy, pickupSystem, pilingWoodMat, steelPilingMat, goldBeaconMat);
-
-            DockSellHopper bay1Sell = CreateSellBuoy("Bay1_FieldSellBuoy", new Vector3(8.5f, 0.2f, 30.0f), 1, 7.0f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat, whitePaintMat);
-            DockSellHopper bay2Sell = CreateSellBuoy("Bay2_FieldSellBuoy", new Vector3(22.0f, 0.2f, -20.0f), 2, 8.0f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat, whitePaintMat);
-            DockSellHopper bay3Sell = CreateSellBuoy("Bay3_FieldSellBuoy", new Vector3(40.0f, 0.2f, 16.0f), 3, 8.5f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat, whitePaintMat);
-            DockSellHopper bay4Sell = CreateSellBuoy("Bay4_FieldSellBuoy", new Vector3(58.0f, 0.2f, -6.0f), 4, 10.0f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat, whitePaintMat);
-
-            // Detailed Brass Harbor Bell Stand on the Dock!
+            // Brass Harbor Bell Stand on Zone 1 Pier (for respawning richer tiers on any cleared zone)
             var bellGo = new GameObject("DepartureApprovalBell");
-            bellGo.transform.position = new Vector3(-5.2f, 1.05f, -7.8f);
+            bellGo.transform.position = new Vector3(-5.2f, 1.05f, -8.0f);
             for (int side = -1; side <= 1; side += 2)
             {
                 var post = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -438,24 +310,16 @@ namespace Barnacle.Editor
             Object.DestroyImmediate(bellBeacon.GetComponent<Collider>());
             bellBeacon.GetComponent<MeshRenderer>().sharedMaterial = goldBeaconMat;
 
-            // 9. Locked Buoy Gates for Zones 2..5
-            GameObject gate1 = CreateBuoyBarrier("Bay1_LockedBuoyGate", new Vector3(12f, 0.1f, 22f), 22f, 0f, lockedBuoyMat);
-            GameObject gate2 = CreateBuoyBarrier("Bay2_LockedBuoyGate", new Vector3(24f, 0.1f, -14f), 26f, 35f, lockedBuoyMat);
-            GameObject gate3 = CreateBuoyBarrier("Bay3_LockedBuoyGate", new Vector3(38f, 0.1f, 14f), 28f, -25f, lockedBuoyMat);
-            GameObject gate4 = CreateBuoyBarrier("Bay4_LockedBuoyGate", new Vector3(58f, 0.1f, -6f), 36f, 0f, lockedBuoyMat);
-
-            // 10. Fixed 5-Zone Harbor Director (Edge-to-Edge Ultra-Dense Barnacle Carpets!)
+            // 9. 5-Zone Land Shipyard Configurations (~841,000+ Total Barnacles to Grand Ending!)
             GameObject yachtPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JC_LP_MegaCity/Prefabs/Vehicles/SM_Vehicles_ Yacht.prefab");
             GameObject cargoPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JC_LP_MegaCity/Prefabs/Vehicles/SM_Vehicles_Cargo_ship_01.prefab");
 
             var bayConfigs = new[]
             {
-                // ZONE 1 (HQ Lv.1): Dry-Docked Coastal Yacht on Boatyard Slipway Cradle
-                // DockedPosition Y = 4.65 -> Keel bottom at Y = 2.15 (1.10m clear crouch space over Y=1.05 deck!)
-                // 2,200 x 4-volcano fused cluster instances = ~8,800 visible barnacles blanketed shoulder-to-shoulder!
+                // ZONE 1: Boatyard Slipway — Coastal Yacht (~2,200 barnacles)
                 new HarborBayDirector.BayConfig
                 {
-                    BayName = "Zone 1 (Boatyard Dry-Dock)",
+                    BayName = "Zone 1 (Boatyard Slipway)",
                     VesselName = "Coastal Yacht",
                     VisualKind = VesselVisualKind.PrefabWithUnderwaterHull,
                     ShipPrefab = yachtPrefab,
@@ -475,107 +339,106 @@ namespace Barnacle.Editor
                     FoghornPitch = 1.32f,
                     CanSailInAndOut = false,
                     LockedBuoyBarrier = null,
-                    BaySellHopper = mainSellHopper,
-                    ExtraPillarTargets = bay0Pilings.ToArray(),
-                    PillarBarnacleCount = 260
+                    BaySellHopper = z1Sell
                 },
-                // ZONE 2 (HQ Lv.2): Harbor Freighter moored in north basin
+                // ZONE 2: Twin Trawler Dry-Dock Terrace — TWO Fishing Trawlers + Dry-Dock Pilings (~14,000 barnacles!)
                 new HarborBayDirector.BayConfig
                 {
-                    BayName = "Zone 2 (Freighter Basin)",
-                    VesselName = "Harbor Freighter",
+                    BayName = "Zone 2 (Twin Trawler Yard)",
+                    VesselName = "Twin Fishing Trawlers",
                     VisualKind = VesselVisualKind.PrefabWithUnderwaterHull,
-                    ShipPrefab = cargoPrefab,
-                    PrefabScale = 0.72f,
-                    PrefabYOffset = 0.45f,
-                    DockedPosition = new Vector3(18.0f, 0f, 38.0f),
-                    HullHalfWidth = 4.85f,
-                    HullDepth = 4.5f,
-                    HullHalfLength = 16.0f,
-                    VisualBarnacleCount = 2400,
-                    CountWeightPerBarnacle = 10,
-                    GoldPerBarnacle = 12,
-                    BarnacleHp = 1.6f,
-                    ScaleMin = 0.28f,
-                    ScaleMax = 0.44f,
-                    ClearBonusGold = 1500,
-                    FoghornPitch = 0.96f,
-                    CanSailInAndOut = false,
-                    LockedBuoyBarrier = gate1,
-                    BaySellHopper = bay1Sell
-                },
-                // ZONE 3 (HQ Lv.3): Mega Container Ship + Steel Terminal Pilings
-                new HarborBayDirector.BayConfig
-                {
-                    BayName = "Zone 3 (Container Quay)",
-                    VesselName = "Mega Container Ship",
-                    VisualKind = VesselVisualKind.PrefabWithUnderwaterHull,
-                    ShipPrefab = cargoPrefab,
+                    ShipPrefab = yachtPrefab,
                     PrefabScale = 1.05f,
-                    PrefabYOffset = 0.60f,
-                    DockedPosition = new Vector3(36.0f, 0f, -28.0f),
-                    HullHalfWidth = 7.05f,
-                    HullDepth = 5.8f,
-                    HullHalfLength = 23.4f,
-                    VisualBarnacleCount = 3000,
-                    CountWeightPerBarnacle = 200,
-                    GoldPerBarnacle = 150,
-                    BarnacleHp = 3.0f,
-                    ScaleMin = 0.34f,
-                    ScaleMax = 0.54f,
-                    ClearBonusGold = 18000,
-                    FoghornPitch = 0.74f,
+                    PrefabYOffset = 0.65f,
+                    DockedPosition = new Vector3(-5.0f, 5.05f, 52.0f),
+                    HullHalfWidth = 2.95f,
+                    HullDepth = 2.85f,
+                    HullHalfLength = 8.4f,
+                    VisualBarnacleCount = 2600,
+                    CountWeightPerBarnacle = 5,
+                    GoldPerBarnacle = 6,
+                    BarnacleHp = 1.35f,
+                    ScaleMin = 0.25f,
+                    ScaleMax = 0.38f,
+                    ClearBonusGold = 1500,
+                    FoghornPitch = 1.08f,
                     CanSailInAndOut = false,
-                    LockedBuoyBarrier = gate2,
-                    BaySellHopper = bay2Sell,
-                    ExtraPillarTargets = bay2Pilings.ToArray(),
-                    PillarBarnacleCount = 360
+                    LockedBuoyBarrier = hooks.Gate1,
+                    BaySellHopper = z2Sell,
+                    ExtraPillarTargets = hooks.Zone2Pilings,
+                    PillarBarnacleCount = 260,
+                    ExtraVesselOffsets = new[] { new Vector3(20.0f, 0f, 0f) } // Second Trawler on East Cradle (X = +15.0)!
                 },
-                // ZONE 4 (HQ Lv.4): Sunken Deep-Sea Submarine Wreck
+                // ZONE 3: Giant Cargo Freighter Dry-Dock + 3-Story Scaffolding (~85,000 barnacles!)
                 new HarborBayDirector.BayConfig
                 {
-                    BayName = "Zone 4 (Deep-Sea Cove)",
-                    VesselName = "Sunken Submarine",
+                    BayName = "Zone 3 (Freighter Dry-Dock)",
+                    VesselName = "Cargo Freighter",
+                    VisualKind = VesselVisualKind.PrefabWithUnderwaterHull,
+                    ShipPrefab = cargoPrefab,
+                    PrefabScale = 0.78f,
+                    PrefabYOffset = 0.50f,
+                    DockedPosition = new Vector3(5.0f, 6.95f, 114.0f),
+                    HullHalfWidth = 5.05f,
+                    HullDepth = 4.60f,
+                    HullHalfLength = 16.5f,
+                    VisualBarnacleCount = 2800,
+                    CountWeightPerBarnacle = 30,
+                    GoldPerBarnacle = 35,
+                    BarnacleHp = 2.6f,
+                    ScaleMin = 0.32f,
+                    ScaleMax = 0.48f,
+                    ClearBonusGold = 14000,
+                    FoghornPitch = 0.84f,
+                    CanSailInAndOut = false,
+                    LockedBuoyBarrier = hooks.Gate2,
+                    BaySellHopper = z3Sell
+                },
+                // ZONE 4: Covered Steel Submarine Maintenance Hangar (~240,000 barnacles!)
+                new HarborBayDirector.BayConfig
+                {
+                    BayName = "Zone 4 (Submarine Hangar)",
+                    VesselName = "Deep-Sea Submarine",
                     VisualKind = VesselVisualKind.SunkenSubmarine,
                     ShipPrefab = null,
-                    DockedPosition = new Vector3(52.0f, -5.0f, 22.0f),
-                    HullHalfWidth = 3.8f,
-                    HullDepth = 3.8f,
+                    DockedPosition = new Vector3(5.0f, 5.85f, 179.0f),
+                    HullHalfWidth = 3.65f,
+                    HullDepth = 3.65f,
                     HullHalfLength = 18.0f,
-                    VisualBarnacleCount = 2600,
-                    CountWeightPerBarnacle = 10000,
-                    GoldPerBarnacle = 2500,
-                    BarnacleHp = 5.2f,
-                    ScaleMin = 0.36f,
-                    ScaleMax = 0.58f,
-                    ClearBonusGold = 200000,
-                    FoghornPitch = 0.60f,
+                    VisualBarnacleCount = 2800,
+                    CountWeightPerBarnacle = 85,
+                    GoldPerBarnacle = 120,
+                    BarnacleHp = 4.8f,
+                    ScaleMin = 0.34f,
+                    ScaleMax = 0.52f,
+                    ClearBonusGold = 95000,
+                    FoghornPitch = 0.65f,
                     CanSailInAndOut = false,
-                    LockedBuoyBarrier = gate3,
-                    BaySellHopper = bay3Sell
+                    LockedBuoyBarrier = hooks.Gate3,
+                    BaySellHopper = z4Sell
                 },
-                // ZONE 5 (HQ Lv.5): Ancient Leviathan Giant Whale
+                // ZONE 5 (GRAND FINALE!!): 4-Deck Mega Cruise Liner Terminal (~500,000 barnacles!)
                 new HarborBayDirector.BayConfig
                 {
-                    BayName = "Zone 5 (Outer Reef)",
-                    VesselName = "Ancient Leviathan Whale",
-                    VisualKind = VesselVisualKind.LeviathanWhale,
+                    BayName = "Zone 5 (Grand Cruise Terminal)",
+                    VesselName = "Mega Cruise Liner",
+                    VisualKind = VesselVisualKind.MegaCruiseLiner,
                     ShipPrefab = null,
-                    DockedPosition = new Vector3(76.0f, -4.4f, -10.0f),
-                    HullHalfWidth = 6.5f,
-                    HullDepth = 6.0f,
-                    HullHalfLength = 28.0f,
-                    VisualBarnacleCount = 3200,
-                    CountWeightPerBarnacle = 3333334,
-                    GoldPerBarnacle = 50000,
-                    BarnacleHp = 8.5f,
-                    ScaleMin = 0.42f,
-                    ScaleMax = 0.70f,
-                    ClearBonusGold = 5000000,
-                    FoghornPitch = 0.45f,
+                    DockedPosition = new Vector3(5.0f, 12.20f, 258.0f),
+                    HullHalfWidth = 8.6f,
+                    HullDepth = 9.8f,
+                    HullHalfLength = 32.0f,
+                    VisualBarnacleCount = 3400,
+                    CountWeightPerBarnacle = 150,
+                    GoldPerBarnacle = 450,
+                    BarnacleHp = 8.2f,
+                    ScaleMin = 0.44f,
+                    ScaleMax = 0.68f,
+                    ClearBonusGold = 1000000,
+                    FoghornPitch = 0.48f,
                     CanSailInAndOut = false,
-                    LockedBuoyBarrier = gate4,
-                    BaySellHopper = bay4Sell
+                    LockedBuoyBarrier = hooks.Gate4,
+                    BaySellHopper = z5Sell
                 }
             };
 
@@ -585,7 +448,8 @@ namespace Barnacle.Editor
             bayDirector.WireReferences(
                 bayConfigs, hullRedMat, submarineMat, whaleMat,
                 cmPlayer, cmCutscene, lookTargetGo.transform, dockReturnPoint.transform,
-                barnacleField, pickupSystem, economy, playerCtrl, vitals);
+                barnacleField, pickupSystem, economy, playerCtrl, vitals,
+                whitePaintMat, cruiseNavyMat, ladderYellowMat);
 
             var departureBell = bellGo.AddComponent<DepartureBellInteractable>();
             departureBell.WireReferences(playerGo.transform, bayDirector, economy, bellBeacon.transform);
@@ -601,13 +465,13 @@ namespace Barnacle.Editor
 
             var hudGo = new GameObject("HarborHud");
             var hud = hudGo.AddComponent<HarborHud>();
-            hud.WireReferences(barnacleField, pickupSystem, economy, vitals, toolCtrl, playerCtrl, bayDirector, merchantNpc, departureBell, ladders.ToArray(),
-                new[] { mainSellHopper, bay1Sell, bay2Sell, bay3Sell, bay4Sell });
+            hud.WireReferences(barnacleField, pickupSystem, economy, vitals, toolCtrl, playerCtrl, bayDirector, merchantNpc, departureBell,
+                System.Array.Empty<DockLadderTrigger>(),
+                new[] { z1Sell, z2Sell, z3Sell, z4Sell, z5Sell });
 
             EditorUtility.SetDirty(barnacleField);
             EditorUtility.SetDirty(pickupSystem);
             EditorUtility.SetDirty(economy);
-            EditorUtility.SetDirty(hqUpgrader);
             EditorUtility.SetDirty(playerCtrl);
             EditorUtility.SetDirty(vitals);
             EditorUtility.SetDirty(toolCtrl);
@@ -631,33 +495,32 @@ namespace Barnacle.Editor
             var go = new GameObject(name);
             go.transform.position = pos;
 
-            // Sturdy wooden collection bin + steel weighing chute + brass rim beacon
             var baseBin = GameObject.CreatePrimitive(PrimitiveType.Cube);
             baseBin.name = "WoodenBin";
             baseBin.transform.SetParent(go.transform, false);
             baseBin.transform.localPosition = new Vector3(0, 0.45f, 0);
-            baseBin.transform.localScale = new Vector3(1.55f, 0.90f, 1.55f);
+            baseBin.transform.localScale = new Vector3(1.65f, 0.90f, 1.65f);
             baseBin.GetComponent<MeshRenderer>().sharedMaterial = woodMat;
 
             var funnel = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             funnel.name = "MetalChute";
             funnel.transform.SetParent(go.transform, false);
             funnel.transform.localPosition = new Vector3(0, 0.98f, 0);
-            funnel.transform.localScale = new Vector3(1.25f, 0.16f, 1.25f);
+            funnel.transform.localScale = new Vector3(1.30f, 0.16f, 1.30f);
             Object.DestroyImmediate(funnel.GetComponent<Collider>());
             funnel.GetComponent<MeshRenderer>().sharedMaterial = steelMat;
 
             var beacon = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             beacon.name = "SellBeaconRim";
             beacon.transform.SetParent(go.transform, false);
-            beacon.transform.localPosition = new Vector3(0, 1.20f, 0);
-            beacon.transform.localScale = new Vector3(0.88f, 0.08f, 0.88f);
+            beacon.transform.localPosition = new Vector3(0, 1.24f, 0);
+            beacon.transform.localScale = new Vector3(0.92f, 0.08f, 0.92f);
             Object.DestroyImmediate(beacon.GetComponent<Collider>());
             beacon.GetComponent<MeshRenderer>().sharedMaterial = beaconMat;
 
             var recv = new GameObject("SuctionReceiver");
             recv.transform.SetParent(go.transform, false);
-            recv.transform.localPosition = new Vector3(0, 1.15f, 0);
+            recv.transform.localPosition = new Vector3(0, 1.18f, 0);
 
             var hopper = go.AddComponent<DockSellHopper>();
             hopper.WireReferences(bayIdx, radius, player, vitals, econ, pickup, beacon.transform, recv.transform);
@@ -665,95 +528,35 @@ namespace Barnacle.Editor
             return hopper;
         }
 
-        private static DockSellHopper CreateSellBuoy(
-            string name, Vector3 pos, int bayIdx, float radius,
-            Transform player, HarborVitalsAndBag vitals, HarborEconomyManager econ, BarnaclePickupSystem pickup,
-            Material beaconMat, Material whiteMat)
-        {
-            var go = new GameObject(name);
-            go.transform.position = pos;
-
-            var floatRing = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            floatRing.transform.SetParent(go.transform, false);
-            floatRing.transform.localPosition = new Vector3(0, 0.10f, 0);
-            floatRing.transform.localScale = new Vector3(1.6f, 0.26f, 1.6f);
-            Object.DestroyImmediate(floatRing.GetComponent<Collider>());
-            floatRing.GetComponent<MeshRenderer>().sharedMaterial = whiteMat;
-
-            var beacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            beacon.name = "SellBeacon";
-            beacon.transform.SetParent(go.transform, false);
-            beacon.transform.localPosition = new Vector3(0, 1.35f, 0);
-            beacon.transform.localScale = Vector3.one * 0.72f;
-            Object.DestroyImmediate(beacon.GetComponent<Collider>());
-            beacon.GetComponent<MeshRenderer>().sharedMaterial = beaconMat;
-
-            var recv = new GameObject("SuctionReceiver");
-            recv.transform.SetParent(go.transform, false);
-            recv.transform.localPosition = new Vector3(0, 0.95f, 0);
-
-            var hopper = go.AddComponent<DockSellHopper>();
-            hopper.WireReferences(bayIdx, radius, player, vitals, econ, pickup, beacon.transform, recv.transform);
-            EditorUtility.SetDirty(hopper);
-            return hopper;
-        }
-
-        private static GameObject CreateBuoyBarrier(string name, Vector3 center, float width, float yaw, Material mat)
-        {
-            var root = new GameObject(name);
-            root.transform.position = center;
-            root.transform.rotation = Quaternion.Euler(0, yaw, 0);
-
-            int buoys = 5;
-            for (int i = 0; i < buoys; i++)
-            {
-                float t = (i / (float)(buoys - 1)) - 0.5f;
-                var b = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                b.transform.SetParent(root.transform, false);
-                b.transform.localPosition = new Vector3(0f, 0.2f, t * width);
-                b.transform.localScale = Vector3.one * 1.15f;
-                Object.DestroyImmediate(b.GetComponent<Collider>());
-                b.GetComponent<MeshRenderer>().sharedMaterial = mat;
-            }
-
-            var line = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            line.transform.SetParent(root.transform, false);
-            line.transform.localPosition = new Vector3(0f, 0.2f, 0f);
-            line.transform.localScale = new Vector3(0.22f, 0.22f, width);
-            Object.DestroyImmediate(line.GetComponent<Collider>());
-            line.GetComponent<MeshRenderer>().sharedMaterial = mat;
-
-            return root;
-        }
-
-        private static GameObject InstantiatePrefab(string path, Transform parent, string name, Vector3 pos, Quaternion rot, Vector3 scale)
+        private static GameObject InstantiatePrefab(string path, Transform parent, string name, Vector3 pos, Quaternion rot, Vector3 scale, bool addCollider)
         {
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            if (prefab == null)
-            {
-                Debug.LogWarning($"[HarborMainSceneBuilder] Missing prefab: {path}");
-                return null;
-            }
+            if (prefab == null) return null;
             var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
             inst.name = name;
             inst.transform.SetParent(parent, false);
             inst.transform.localPosition = pos;
             inst.transform.localRotation = rot;
             inst.transform.localScale = scale;
+            if (addCollider && inst.GetComponentInChildren<Collider>() == null)
+            {
+                foreach (var mf in inst.GetComponentsInChildren<MeshFilter>())
+                {
+                    if (mf.sharedMesh != null)
+                    {
+                        var mc = mf.gameObject.AddComponent<MeshCollider>();
+                        mc.sharedMesh = mf.sharedMesh;
+                    }
+                }
+            }
             return inst;
         }
-
-        private static void AddIfNotNull(List<GameObject> list, GameObject go) { if (go != null) list.Add(go); }
 
         private static Material CreateMat(string name, Color color, float smoothness)
         {
             string path = $"{MaterialsFolder}/{name}.mat";
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat == null)
-            {
-                mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-                AssetDatabase.CreateAsset(mat, path);
-            }
+            if (mat == null) { mat = new Material(Shader.Find("Universal Render Pipeline/Lit")); AssetDatabase.CreateAsset(mat, path); }
             mat.SetColor("_BaseColor", color);
             mat.SetFloat("_Smoothness", smoothness);
             mat.SetFloat("_Metallic", 0f);
@@ -784,11 +587,7 @@ namespace Barnacle.Editor
             if (shader == null) return null;
             string path = $"{MaterialsFolder}/{name}.mat";
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat == null)
-            {
-                mat = new Material(shader);
-                AssetDatabase.CreateAsset(mat, path);
-            }
+            if (mat == null) { mat = new Material(shader); AssetDatabase.CreateAsset(mat, path); }
             else mat.shader = shader;
             EditorUtility.SetDirty(mat);
             return mat;
@@ -798,11 +597,7 @@ namespace Barnacle.Editor
         {
             string path = $"{MaterialsFolder}/{name}.mat";
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat == null)
-            {
-                mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-                AssetDatabase.CreateAsset(mat, path);
-            }
+            if (mat == null) { mat = new Material(Shader.Find("Universal Render Pipeline/Lit")); AssetDatabase.CreateAsset(mat, path); }
             mat.SetFloat("_Surface", 1f);
             mat.SetFloat("_Blend", 0f);
             mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
@@ -822,11 +617,7 @@ namespace Barnacle.Editor
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             Shader shader = Shader.Find("Barnacle/ProductionInstancedURP");
             if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (mat == null)
-            {
-                mat = new Material(shader);
-                AssetDatabase.CreateAsset(mat, path);
-            }
+            if (mat == null) { mat = new Material(shader); AssetDatabase.CreateAsset(mat, path); }
             else mat.shader = shader;
             mat.enableInstancing = true;
             EditorUtility.SetDirty(mat);
@@ -839,9 +630,7 @@ namespace Barnacle.Editor
             if (bladeTf == null) return;
             var mf = bladeTf.GetComponent<MeshFilter>();
             if (mf == null || mf.sharedMesh == null) return;
-
-            Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(assetPath);
-            if (existing != null) AssetDatabase.DeleteAsset(assetPath);
+            if (AssetDatabase.LoadAssetAtPath<Mesh>(assetPath) != null) AssetDatabase.DeleteAsset(assetPath);
             AssetDatabase.CreateAsset(mf.sharedMesh, assetPath);
             mf.sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(assetPath);
         }

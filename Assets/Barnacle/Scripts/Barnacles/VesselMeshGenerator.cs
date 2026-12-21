@@ -174,6 +174,102 @@ namespace Barnacle.Barnacles
             return BuildMesh(meshName, verts, norms, tris);
         }
 
+        /// <summary>
+        /// Builds the towering 4-Deck Luxury Mega Cruise Liner superstructure (white decks, dark navy
+        /// panoramic cabin windows, captain's bridge wings, twin red/gold funnels, and giant bronze propellers)!
+        /// </summary>
+        public static void BuildMegaCruiseSuperstructure(
+            Transform parent,
+            float halfWidth,
+            float hullDepth,
+            float halfLength,
+            Material whiteMat,
+            Material navyWindowMat,
+            Material redAccentMat,
+            Material bronzeGoldMat)
+        {
+            var sup = new GameObject("MegaCruise_Superstructure");
+            sup.transform.SetParent(parent, false);
+
+            // 4 Stepped White Cruise Decks rising dramatically above the red lower hull (Y = 0 -> +12.5m)
+            float[] deckHeights = { 2.8f, 2.7f, 2.6f, 2.5f };
+            float[] deckWidths = { halfWidth * 1.96f, halfWidth * 1.84f, halfWidth * 1.66f, halfWidth * 1.42f };
+            float[] deckLengths = { halfLength * 1.82f, halfLength * 1.66f, halfLength * 1.46f, halfLength * 1.18f };
+            float[] deckZOffs = { -halfLength * 0.04f, -halfLength * 0.06f, -halfLength * 0.08f, -halfLength * 0.06f };
+
+            float curY = 0f;
+            for (int d = 0; d < 4; d++)
+            {
+                float h = deckHeights[d];
+                // Main white deck tier
+                CreateChildPart(PrimitiveType.Cube, $"CruiseDeck_{d + 1}", sup.transform,
+                    new Vector3(0f, curY + h * 0.5f, deckZOffs[d]), Quaternion.identity,
+                    new Vector3(deckWidths[d], h, deckLengths[d]), whiteMat, addCollider: true);
+
+                // Panoramic dark navy cabin window strip along both sides
+                CreateChildPart(PrimitiveType.Cube, $"CabinWindows_{d + 1}", sup.transform,
+                    new Vector3(0f, curY + h * 0.55f, deckZOffs[d]), Quaternion.identity,
+                    new Vector3(deckWidths[d] + 0.16f, h * 0.42f, deckLengths[d] * 0.90f), navyWindowMat, addCollider: false);
+
+                // Crimson-gold balcony accent stripe along deck rim
+                CreateChildPart(PrimitiveType.Cube, $"DeckTrim_{d + 1}", sup.transform,
+                    new Vector3(0f, curY + 0.18f, deckZOffs[d]), Quaternion.identity,
+                    new Vector3(deckWidths[d] + 0.24f, 0.26f, deckLengths[d] + 0.22f), d == 0 ? redAccentMat : bronzeGoldMat, addCollider: false);
+
+                curY += h;
+            }
+
+            // Wide Captain's Bridge Wings extending out over both sides near the bow
+            CreateChildPart(PrimitiveType.Cube, "CaptainsBridge", sup.transform,
+                new Vector3(0f, curY + 1.1f, halfLength * 0.36f), Quaternion.identity,
+                new Vector3(halfWidth * 2.15f, 2.2f, 5.2f), whiteMat, addCollider: true);
+            CreateChildPart(PrimitiveType.Cube, "BridgeGlass", sup.transform,
+                new Vector3(0f, curY + 1.35f, halfLength * 0.44f), Quaternion.identity,
+                new Vector3(halfWidth * 2.20f, 1.0f, 2.8f), navyWindowMat, addCollider: false);
+
+            // Iconic Twin Red-and-Gold Cruise Liner Smokestack Funnels
+            float[] funnelZs = { -halfLength * 0.24f, halfLength * 0.08f };
+            for (int f = 0; f < funnelZs.Length; f++)
+            {
+                CreateChildPart(PrimitiveType.Cylinder, $"CruiseFunnelBase_{f + 1}", sup.transform,
+                    new Vector3(0f, curY + 2.8f, funnelZs[f]), Quaternion.Euler(-8f, 0f, 0f),
+                    new Vector3(4.2f, 3.0f, 5.6f), redAccentMat, addCollider: false);
+                CreateChildPart(PrimitiveType.Cylinder, $"CruiseFunnelCap_{f + 1}", sup.transform,
+                    new Vector3(0f, curY + 5.6f, funnelZs[f] - 0.4f), Quaternion.Euler(-8f, 0f, 0f),
+                    new Vector3(4.4f, 0.7f, 5.8f), navyWindowMat, addCollider: false);
+                CreateChildPart(PrimitiveType.Cylinder, $"CruiseFunnelBand_{f + 1}", sup.transform,
+                    new Vector3(0f, curY + 4.4f, funnelZs[f] - 0.2f), Quaternion.Euler(-8f, 0f, 0f),
+                    new Vector3(4.35f, 0.45f, 5.75f), bronzeGoldMat, addCollider: false);
+            }
+
+            // Giant Twin Golden Bronze Propellers mounted beneath the stern hull!
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float px = side * (halfWidth * 0.46f);
+                float py = -hullDepth * 0.78f;
+                float pz = -halfLength * 0.86f;
+                CreateChildPart(PrimitiveType.Cylinder, $"PropellerHub_{(side < 0 ? "L" : "R")}", sup.transform,
+                    new Vector3(px, py, pz), Quaternion.Euler(90f, 0f, 0f), new Vector3(1.1f, 1.4f, 1.1f), bronzeGoldMat, addCollider: true);
+                for (int b = 0; b < 4; b++)
+                {
+                    CreateChildPart(PrimitiveType.Cube, $"PropBlade_{b}", sup.transform,
+                        new Vector3(px, py, pz - 0.3f), Quaternion.Euler(0f, 0f, b * 45f), new Vector3(0.45f, 3.4f, 0.16f), bronzeGoldMat, addCollider: false);
+                }
+            }
+        }
+
+        private static void CreateChildPart(PrimitiveType type, string name, Transform parent, Vector3 pos, Quaternion rot, Vector3 scale, Material mat, bool addCollider)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = rot;
+            go.transform.localScale = scale;
+            if (!addCollider) Object.DestroyImmediate(go.GetComponent<Collider>());
+            if (mat != null) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        }
+
         private static void AddLoftedBody(
             List<Vector3> verts, List<Vector3> norms, List<int> tris,
             float[] zFrac, float[] rxFrac, float[] ryFrac,

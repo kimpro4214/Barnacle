@@ -318,7 +318,8 @@ namespace Barnacle.Player
                 Vector3 step = c.Velocity * dt;
                 float stepLen = step.magnitude;
 
-                bool hit = stepLen > 0.001f && Physics.SphereCast(c.Visual.position, 0.18f, step / stepLen, out RaycastHit rh, stepLen, scrapeSurfaceMask, QueryTriggerInteraction.Ignore);
+                RaycastHit rh = default;
+                bool hit = stepLen > 0.001f && Physics.SphereCast(c.Visual.position, 0.18f, step / stepLen, out rh, stepLen, scrapeSurfaceMask, QueryTriggerInteraction.Ignore);
                 if (hit || c.Age > 2.2f)
                 {
                     Vector3 blastPos = hit ? rh.point : c.Visual.position;
