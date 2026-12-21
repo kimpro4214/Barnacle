@@ -30,7 +30,7 @@ Material:
     - _MidSkyColor: {r: 0.5, g: 0.8, b: 0.96, a: 1}
     - _OceanBelowColor: {r: 0.13999996, g: 0.43999997, b: 0.62, a: 1}
     - _SunColor: {r: 1, g: 0.95, b: 0.78, a: 1}
-    - _SunDir: {r: -0.6302225, g: 0.6691307, b: -0.3938068, a: 0}
+    - _SunDir: {r: -0.63507974, g: 0.6427877, b: -0.42836654, a: 0}
     - _ZenithColor: {r: 0.19999996, g: 0.56, b: 0.88, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

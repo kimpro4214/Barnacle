@@ -156,9 +156,12 @@ namespace Barnacle.Barnacles
         {
             if (smr == null) return -1;
             Mesh baked = new Mesh { name = $"BakedWhaleSurface_{bayIndex}" };
-            smr.BakeMesh(baked);
+            // Bake with useScale: true and parent proxy directly under smr.transform so TransformPoint matches smr.bounds 1:1!
+            smr.BakeMesh(baked, useScale: true);
+            baked.RecalculateNormals();
+            baked.RecalculateBounds();
 
-            var proxy = new GameObject("BakedSurfaceColliderProxy");
+            var proxy = new GameObject($"BakedWhaleColliderProxy_Zone{bayIndex + 1}");
             proxy.transform.SetParent(smr.transform, false);
             proxy.transform.localPosition = Vector3.zero;
             proxy.transform.localRotation = Quaternion.identity;
