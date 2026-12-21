@@ -12,9 +12,15 @@ For any game-development task, load the `router` skill first and follow the skil
 - **Engine & Pipeline:** Unity `6000.7.1f1` · URP (Universal Render Pipeline) · New Input System (`Assets/InputSystem_Actions.inputactions`)
 - **Visual Style:** Stylized Low-Poly / Semi-Toon 3D — 칙칙한 따개비 아래 선명한 원색 표면을 드러내는 Before/After 청소 쾌감 극대화
 
-### Core Loops
-- **단기 루프 (1~3분):** 잠수(Dive) → 따개비 박리·수거(Scrape & Collect) → 산소/수거망 한계 도달 → 작업선 귀환·납품 → 즉시 강화(채집력·범위·산소·수거량)
-- **장기 루프 (1~2시간):** 구역 100% 정화(영구 배율 + 다음 해역 해금) → 자동화 봇 군단 전환 → 계약 갱신 / 프레스티지(Zone 4 해금, 영구 재화 **진주 코어**)
+### Core Loops (5-Bay Open Harbor & Dock HQ Architecture — `Assets/Barnacle/`)
+- **하나의 넓은 항구 오픈 베이 (Single Expansive Harbor Bay):** 중앙/입구 **메인 목재 부두 + 업그레이드되는 부두막(Dock HQ Lv.1→Lv.5)**에서 바다로 뻗은 5개 구역(잠금 부표 게이트로 구분)이 눈앞에 펼쳐진다.
+  - **Bay 1 (HQ Lv.1 시작):** 목재 부두 원기둥(원기둥 120개) + 소형 요트(200개, 맨손 시작, 손 모델 미표시)
+  - **Bay 2 (HQ Lv.2):** 대형 어선/화물선(12K 스케일) + 현장 납품 부표 + 자동화 로봇 해금
+  - **Bay 3 (HQ Lv.3):** 초대형 컨테이너 화물선(500K 스케일) + 강철 부두 기둥 + 크레인 HQ
+  - **Bay 4 (HQ Lv.4):** 침몰 심해 잠수함(22M 스케일, 발광 결정 따개비) + 창고 HQ
+  - **Bay 5 (HQ Lv.5):** 외해 고대 리바이어던 거대 고래(10B/100억 스케일, 황금 암초 군집) + 메가 항구 터미널 HQ
+- **단기 루프:** 부두 경사로/사다리에서 입수 → 따개비 박리(물속에 물리 픽업으로 튕겨 떠다님) → **다가가서 자석 반경으로 직접 줍기** → 완만한 경사로 또는 부두 사다리(`[E]`)로 올라와 납품 호퍼에 자동 정산 → **정비공 상인(`KayKit Engineer`, `[E]`)**에게 도구·스탯·부두막 HQ·구역별 자동화 봇(Cleaner Bot / Collector Drone) 구매
+- **수동 출항 승인 루프:** 100% 정화 시 절대 강제 컷신으로 끊지 않는다. 플레이어가 남은 픽업을 모두 주워 팔고 부두의 **출항 승인 벨(`[E]`)**을 직접 눌렀을 때만 **Cinemachine 출항/입항 컷신 + 뱃고동 + 완료 보너스**가 재생된다.
 
 ### Controls (Keyboard/Mouse + Full Gamepad Support)
 | Action | Keyboard / Mouse | Gamepad | Notes |
