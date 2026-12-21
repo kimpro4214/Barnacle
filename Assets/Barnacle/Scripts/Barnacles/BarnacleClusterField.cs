@@ -70,16 +70,18 @@ namespace Barnacle.Barnacles
 
         private static readonly Color[][] BayPalettes =
         {
-            // Bay 0 (Coastal Yacht & Wooden Pilings): Chalky shell & wet limestone
-            new[] { new Color(0.82f, 0.80f, 0.75f, 0f), new Color(0.70f, 0.69f, 0.66f, 0f), new Color(0.75f, 0.72f, 0.65f, 0f) },
-            // Bay 1 (Harbor Freighter): Mossy olive-grey & crusty bronze
+            // Zone 1 (Coastal Yacht): Chalky limestone & shell
+            new[] { new Color(0.84f, 0.82f, 0.76f, 0f), new Color(0.72f, 0.71f, 0.68f, 0f), new Color(0.77f, 0.74f, 0.67f, 0f) },
+            // Zone 2 (Twin Trawlers): Mossy olive-grey & crusty bronze
             new[] { new Color(0.62f, 0.66f, 0.56f, 0f), new Color(0.72f, 0.66f, 0.54f, 0f), new Color(0.55f, 0.58f, 0.54f, 0f) },
-            // Bay 2 (Mega Container Ship): Armored slate-violet & heavy coral crust
+            // Zone 3 (Cargo Freighter): Armored slate-violet & heavy coral crust
             new[] { new Color(0.56f, 0.50f, 0.64f, 0f), new Color(0.66f, 0.56f, 0.62f, 0f), new Color(0.48f, 0.46f, 0.56f, 0f) },
-            // Bay 3 (Sunken Deep-Sea Submarine): Bioluminescent cyan-crystal barnacles
-            new[] { new Color(0.28f, 0.82f, 0.88f, 0.35f), new Color(0.42f, 0.72f, 0.96f, 0.30f), new Color(0.32f, 0.92f, 0.76f, 0.35f) },
-            // Bay 4 (Ancient Leviathan Whale): Golden-emerald ancient reef clusters
-            new[] { new Color(0.92f, 0.74f, 0.36f, 0.40f), new Color(0.44f, 0.88f, 0.74f, 0.38f), new Color(0.84f, 0.56f, 0.92f, 0.36f) },
+            // Zone 4 (Giant Cargo Terminal): Deep ocean rust-teal barnacles
+            new[] { new Color(0.44f, 0.64f, 0.66f, 0.12f), new Color(0.68f, 0.54f, 0.44f, 0.10f), new Color(0.50f, 0.58f, 0.62f, 0.12f) },
+            // Zone 5 (Modeled Whale Sanctuary): Bioluminescent cyan-pearl whale barnacles
+            new[] { new Color(0.32f, 0.84f, 0.90f, 0.35f), new Color(0.46f, 0.74f, 0.96f, 0.30f), new Color(0.36f, 0.92f, 0.78f, 0.35f) },
+            // Zone 6 (Grand Modeled Mega Cruise Liner): Golden-emerald royal crust
+            new[] { new Color(0.92f, 0.76f, 0.38f, 0.38f), new Color(0.46f, 0.88f, 0.74f, 0.35f), new Color(0.86f, 0.58f, 0.92f, 0.34f) },
         };
 
         private static readonly Vector4 PearlColor = new(1.0f, 0.88f, 0.30f, 0.95f);
@@ -135,6 +137,39 @@ namespace Barnacle.Barnacles
             RecalculateAnyMoving();
             RebuildBayStats();
             RebuildWorldPositionsAndChunks();
+        }
+
+        /// <summary>
+        /// Bakes a SkinnedMeshRenderer (such as the real modeled 3D Whale_LowPoly!) into a static
+        /// MeshFilter + MeshCollider proxy so dense barnacles attach strictly onto the real modeled skin!
+        /// </summary>
+        public int RegisterSkinnedMeshHost(
+            int bayIndex,
+            SkinnedMeshRenderer smr,
+            int visualCount,
+            double countWeightPerBarnacle,
+            double goldPerBarnacle,
+            float baseHp,
+            float scaleMin,
+            float scaleMax,
+            int seed)
+        {
+            if (smr == null) return -1;
+            Mesh baked = new Mesh { name = $"BakedWhaleSurface_{bayIndex}" };
+            smr.BakeMesh(baked);
+
+            var proxy = new GameObject("BakedSurfaceColliderProxy");
+            proxy.transform.SetParent(smr.transform, false);
+            proxy.transform.localPosition = Vector3.zero;
+            proxy.transform.localRotation = Quaternion.identity;
+            proxy.transform.localScale = Vector3.one;
+
+            var mf = proxy.AddComponent<MeshFilter>();
+            mf.sharedMesh = baked;
+            var mc = proxy.AddComponent<MeshCollider>();
+            mc.sharedMesh = baked;
+
+            return RegisterMeshHost(bayIndex, mf, visualCount, countWeightPerBarnacle, goldPerBarnacle, baseHp, scaleMin, scaleMax, seed, skipUpwardTopCap: false, startMoving: false);
         }
 
         /// <summary>

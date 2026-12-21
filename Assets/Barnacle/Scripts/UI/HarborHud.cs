@@ -91,8 +91,9 @@ namespace Barnacle.UI
         private Text[] _toolSlotNameTexts;
         private RectTransform[] _toolSlotRects;
 
-        // Center Crosshair, Prompt, Banner, Hold-R, Resume
+        // Center Crosshair, Hit-Marker X, Prompt, Banner, Hold-R, Resume
         private Image _crosshairDot;
+        private Text _hitMarkerText;
         private GameObject _aimHpObj;
         private Image _aimHpFill;
         private GameObject _contextPromptObj;
@@ -371,6 +372,19 @@ namespace Barnacle.UI
             _aimHpObj.SetActive(aiming);
             if (aiming) _aimHpFill.fillAmount = toolController.AimedBarnacleHp01;
 
+            // Crisp Crosshair Hit-Marker X flash for tactile scraping juice!
+            if (_hitMarkerText != null && toolController != null)
+            {
+                float a = showAim ? toolController.HitMarkerAlpha : 0f;
+                _hitMarkerText.gameObject.SetActive(a > 0.02f);
+                if (a > 0.02f)
+                {
+                    Color hc = toolController.LastHitWasBreak ? ColGold : Color.white;
+                    _hitMarkerText.color = new Color(hc.r, hc.g, hc.b, a);
+                    _hitMarkerText.rectTransform.localScale = Vector3.one * (1f + a * 0.35f);
+                }
+            }
+
             // Context Prompt Pill ([E] Sell All / Merchant / Bell / Ladder)
             string prompt = null;
             if (!shopOpen)
@@ -544,7 +558,7 @@ namespace Barnacle.UI
                 _tabRedDots[t].SetActive(tabDots[t]);
             }
 
-            int count = _shopTab == 3 ? Math.Min(10, (economy.MaxUnlockedBayIndex + 1) * 2) : GetActiveTabNodeCount();
+            int count = _shopTab == 3 ? Math.Min(12, (economy.MaxUnlockedBayIndex + 1) * 3) : GetActiveTabNodeCount();
             if (_selectedNode >= count) _selectedNode = Mathf.Max(0, count - 1);
 
             int cols = count > 6 ? 4 : 3;
@@ -626,20 +640,20 @@ namespace Barnacle.UI
             }
             else
             {
-                // Automation Bots (pairs: even = Cleaner Bot, odd = Collector Drone per unlocked bay)
-                int bay = idx / 2;
-                bool isCleaner = (idx % 2) == 0;
-                int owned = isCleaner ? economy.GetCleanerBots(bay) : economy.GetCollectorDrones(bay);
-                double cost = isCleaner ? economy.GetCleanerBotCost(bay) : economy.GetCollectorDroneCost(bay);
+                // 3-Role Automation Bots per unlocked Zone: 0=Scraper (Saw), 1=Collector (Drone), 2=Seller (Truck)
+                int zone = idx / 3;
+                AutomationBotRole role = (AutomationBotRole)(idx % 3);
+                int owned = economy.GetBotCount(zone, role);
+                double cost = economy.GetBotCost(zone, role);
                 bool canBuy = economy.Gold >= cost;
 
                 w.ProgressRing.fillAmount = Mathf.Clamp01(owned / 6f);
-                w.ProgressRing.color = isCleaner ? ColOrange : ColCyan;
+                w.ProgressRing.color = role == AutomationBotRole.Scraper ? ColOrange : (role == AutomationBotRole.Collector ? ColCyan : ColGold);
                 w.InnerCircle.color = ColCream;
-                w.CenterTag.text = isCleaner ? $"BOT{bay + 1}" : $"DRN{bay + 1}";
+                w.CenterTag.text = role == AutomationBotRole.Scraper ? $"SCR{zone + 1}" : (role == AutomationBotRole.Collector ? $"COL{zone + 1}" : $"SEL{zone + 1}");
                 w.CenterTag.color = ColTextDark;
                 w.BottomPillText.text = $"x{owned}";
-                w.LabelText.text = isCleaner ? $"Bay {bay + 1} Cleaner" : $"Bay {bay + 1} Drone";
+                w.LabelText.text = role == AutomationBotRole.Scraper ? $"Z{zone + 1} Scraper" : (role == AutomationBotRole.Collector ? $"Z{zone + 1} Collector" : $"Z{zone + 1} Seller");
                 w.RedDot.SetActive(canBuy);
             }
         }
@@ -728,23 +742,26 @@ namespace Barnacle.UI
             }
             else
             {
-                int bay = idx / 2;
-                bool isCleaner = (idx % 2) == 0;
-                int owned = isCleaner ? economy.GetCleanerBots(bay) : economy.GetCollectorDrones(bay);
-                double cost = isCleaner ? economy.GetCleanerBotCost(bay) : economy.GetCollectorDroneCost(bay);
+                int zone = idx / 3;
+                AutomationBotRole role = (AutomationBotRole)(idx % 3);
+                int owned = economy.GetBotCount(zone, role);
+                double cost = economy.GetBotCost(zone, role);
                 bool canAfford = economy.Gold >= cost;
-                string vessel = bayDirector != null ? bayDirector.GetBayVesselName(bay) : $"Bay {bay + 1}";
+                string vessel = bayDirector != null ? bayDirector.GetBayVesselName(zone) : $"Zone {zone + 1}";
+                double crateStored = economy.GetZoneCrateItems(zone);
 
-                _detailBadgeCircle.color = isCleaner ? ColOrange : ColCyan;
-                _detailBadgeText.text = isCleaner ? "BOT" : "DRN";
-                _detailTitleText.text = isCleaner ? $"Tracked Hull Bot (Bay {bay + 1})" : $"Collector Drone (Bay {bay + 1})";
-                _detailSubText.text = $"Active in {vessel}: {owned}";
-                _detailDescText.text = isCleaner
-                    ? "Industrial magnetic tracked robot that clings to the hull and continuously scrubs barnacles loose."
-                    : "Autonomous twin-rotor underwater drone that scoops loose barnacles and beams them for nonstop GPS!";
-                _detailStatBoxText.text = isCleaner
-                    ? $"Deployed: {owned}  →  {owned + 1}\nAuto-scrapes Bay {bay + 1} hull 24/7"
-                    : $"Deployed: {owned}  →  {owned + 1}\nAuto-sells pickups to Bay {bay + 1} Buoy";
+                _detailBadgeCircle.color = role == AutomationBotRole.Scraper ? ColOrange : (role == AutomationBotRole.Collector ? ColCyan : ColGold);
+                _detailBadgeText.text = role == AutomationBotRole.Scraper ? "SCR" : (role == AutomationBotRole.Collector ? "COL" : "SEL");
+                _detailTitleText.text = role == AutomationBotRole.Scraper
+                    ? $"Scraper Saw-Bot (Z{zone + 1})"
+                    : (role == AutomationBotRole.Collector ? $"Collector Drone (Z{zone + 1})" : $"Seller Hauler Truck (Z{zone + 1})");
+                _detailSubText.text = $"{vessel} · Owned: {owned} · Crate: {BigNumberFormatter.Format(crateStored)}";
+                _detailDescText.text = role == AutomationBotRole.Scraper
+                    ? "Step 1: Flies to hull barnacles and saws them loose onto the dry-dock floor."
+                    : (role == AutomationBotRole.Collector
+                        ? "Step 2: Scoops fallen floor piles and stores them inside the Zone Collection Crate."
+                        : "Step 3: Drives from the Zone Crate to the Main Market and sells stored hauls for Gold!");
+                _detailStatBoxText.text = $"Deployed: {owned}  →  {owned + 1}\n3-Step Pipeline: Scraper → Collector → Seller";
 
                 _detailCostRow.SetActive(true);
                 _detailCostText.text = $"{BigNumberFormatter.Format(cost)} G";
@@ -752,7 +769,7 @@ namespace Barnacle.UI
 
                 _detailActionBtn.interactable = canAfford;
                 _detailActionBtnBg.color = canAfford ? ColOrange : ColTabInactive;
-                _detailActionBtnText.text = isCleaner ? "Deploy Hull Bot" : "Deploy Drone";
+                _detailActionBtnText.text = role == AutomationBotRole.Scraper ? "Deploy Scraper Bot" : (role == AutomationBotRole.Collector ? "Deploy Collector Bot" : "Deploy Seller Truck");
             }
         }
 
@@ -761,21 +778,18 @@ namespace Barnacle.UI
             if (maxed) return "Maximum upgrade level reached!";
             return type switch
             {
-                DiverStatType.ScrapePower => $"Scrape Power:  {1f + lv * 0.45f:F2}x  →  {1f + (lv + 1) * 0.45f:F2}x",
-                DiverStatType.ScrapeRadius => $"Sweep Width:  {1f + lv * 0.18f:F2}x  →  {1f + (lv + 1) * 0.18f:F2}x",
-                DiverStatType.BagCapacity => $"Bag Capacity:  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.70, lv)))}  →  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.70, lv + 1)))}",
-                DiverStatType.WorkBoots => $"Walk Speed:  {1f + lv * 0.14f:F2}x  →  {1f + (lv + 1) * 0.14f:F2}x",
-                _ => $"Sell Value:  {1f + lv * 0.30f:F2}x  →  {1f + (lv + 1) * 0.30f:F2}x"
+                DiverStatType.ScrapePower => $"Scrape Power:  {1f + lv * 0.32f:F2}x  →  {1f + (lv + 1) * 0.32f:F2}x",
+                DiverStatType.ScrapeRadius => $"Sweep Width:  {1f + lv * 0.14f:F2}x  →  {1f + (lv + 1) * 0.14f:F2}x",
+                DiverStatType.BagCapacity => $"Bag Capacity:  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.48, lv)))}  →  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.48, lv + 1)))}",
+                DiverStatType.WorkBoots => $"Walk Speed:  {1f + lv * 0.10f:F2}x  →  {1f + (lv + 1) * 0.10f:F2}x",
+                _ => $"Sell Value:  {1f + lv * 0.24f:F2}x  →  {1f + (lv + 1) * 0.24f:F2}x"
             };
         }
 
         private void ExecuteSelectedAction()
         {
             if (economy == null) return;
-            if (_shopTab == 0)
-            {
-                economy.TryBuyStat(_selectedNode);
-            }
+            if (_shopTab == 0) economy.TryBuyStat(_selectedNode);
             else if (_shopTab == 1)
             {
                 if (economy.IsToolUnlocked(_selectedNode)) toolController?.TryEquipTier(_selectedNode);
@@ -791,9 +805,9 @@ namespace Barnacle.UI
             }
             else
             {
-                int bay = _selectedNode / 2;
-                bool isCleaner = (_selectedNode % 2) == 0;
-                economy.TryBuyBot(bay, isCleaner);
+                int zone = _selectedNode / 3;
+                AutomationBotRole role = (AutomationBotRole)(_selectedNode % 3);
+                economy.TryBuyBot(zone, role);
             }
         }
 
@@ -975,10 +989,14 @@ namespace Barnacle.UI
 
         private void BuildCenterElements(Transform parent)
         {
-            // Minimal crisp crosshair dot
+            // Minimal crisp crosshair dot + X Hit-Marker Flash
             _crosshairDot = CreateImage("CrosshairDot", parent, _sprites.Circle, Color.white,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(6, 6));
             _crosshairDot.raycastTarget = false;
+
+            _hitMarkerText = CreateText("CrosshairHitX", parent, "×", 30, FontStyle.Bold, ColGold, TextAnchor.MiddleCenter);
+            SetRect(_hitMarkerText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(36, 36));
+            _hitMarkerText.gameObject.SetActive(false);
 
             // Target barnacle mini HP bar
             var hpTrack = CreateImage("AimHpTrack", parent, _sprites.Pill, ColDarkPill,
@@ -1158,12 +1176,12 @@ namespace Barnacle.UI
             gridBg.rectTransform.offsetMin = new Vector2(28, 54);
             gridBg.rectTransform.offsetMax = new Vector2(610, -76);
 
-            _nodeWidgets = new NodeWidget[10];
-            for (int i = 0; i < 10; i++)
+            _nodeWidgets = new NodeWidget[12];
+            for (int i = 0; i < 12; i++)
             {
-                int col = i % 3;
-                int row = i / 3;
-                float x = 40f + col * 182f;
+                int col = i % 4;
+                int row = i / 4;
+                float x = 14f + col * 140f;
                 float y = -24f - row * 156f;
                 _nodeWidgets[i] = BuildCircularNodeWidget(gridBg.transform, i, new Vector2(x, y));
             }

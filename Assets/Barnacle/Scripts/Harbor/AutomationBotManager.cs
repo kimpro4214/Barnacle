@@ -6,10 +6,11 @@ using Barnacle.Core;
 namespace Barnacle.Harbor
 {
     /// <summary>
-    /// Spawns and drives autonomous low-poly robots per unlocked Harbor Bay:
-    /// - Cleaner Bots: EBS-inspired industrial orange-and-black magnetic tracked hull-cleaning robots
-    ///   with dual treads, spinning front brush drum, and yellow suction hose mast!
-    /// - Collector Drones: sleek twin-rotor underwater collection pods with cyan intake rings.
+    /// 3-Role Autonomous Robot Pipeline using REAL MODELED 3D PREFABS (Zero Primitive Cubes!):
+    /// 1. Scraper Bot (Drone_Saw_Full): Flies to alive barnacles in its Zone and saws them loose onto the floor.
+    /// 2. Collector Bot (Beacon_Drone): Scoops fallen floor barnacles and deposits them into the Zone Collection Crate!
+    /// 3. Seller Bot (Drone_truck): Physically drives from the Zone Collection Crate to the Main Shipyard Market
+    ///    and sells stored crate hauls for Gold!
     /// </summary>
     public class AutomationBotManager : MonoBehaviour
     {
@@ -17,278 +18,276 @@ namespace Barnacle.Harbor
         [SerializeField] private BarnaclePickupSystem pickupSystem;
         [SerializeField] private HarborEconomyManager economy;
         [SerializeField] private HarborBayDirector bayDirector;
-        [SerializeField] private Material cleanerBotMat;
-        [SerializeField] private Material collectorDroneMat;
+        [SerializeField] private Transform mainMarketSellPoint;
+
+        [Header("Real Modeled 3D Robot Prefabs (Low Poly Sci-Fi RTS Pack)")]
+        [SerializeField] private GameObject scraperBotPrefab;
+        [SerializeField] private GameObject collectorBotPrefab;
+        [SerializeField] private GameObject sellerTruckPrefab;
 
         private class BotAgent
         {
             public Transform Transform;
-            public Transform Spinner;
-            public int BayIndex;
-            public bool IsCleaner;
+            public int ZoneIndex;
+            public AutomationBotRole Role;
             public Vector3 TargetPos;
-            public Vector3 TargetNormal;
             public bool HasTarget;
+            public bool CarryingCargo;
+            public double CargoItems;
+            public double CargoRawGold;
             public float ActionCooldown;
         }
 
-        private readonly List<BotAgent> _bots = new(64);
+        private readonly List<BotAgent> _bots = new(96);
         private readonly List<ScrapedBarnacleDrop> _botDropBuffer = new(32);
-        private Material _treadDarkMat;
-        private Material _hoseYellowMat;
-        private Material _steelBrushMat;
 
         public void WireReferences(
             BarnacleClusterField field,
             BarnaclePickupSystem pickup,
             HarborEconomyManager econ,
             HarborBayDirector director,
-            Material cleanerMat,
-            Material droneMat)
+            Transform marketPoint,
+            GameObject scraperPrefab,
+            GameObject collectorPrefab,
+            GameObject sellerPrefab)
         {
             barnacleField = field;
             pickupSystem = pickup;
             economy = econ;
             bayDirector = director;
-            cleanerBotMat = cleanerMat;
-            collectorDroneMat = droneMat;
-        }
-
-        private void Awake()
-        {
-            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
-            if (urpLit != null)
-            {
-                _treadDarkMat = new Material(urpLit);
-                _treadDarkMat.SetColor("_BaseColor", new Color(0.14f, 0.15f, 0.17f));
-                _treadDarkMat.SetFloat("_Smoothness", 0.25f);
-
-                _hoseYellowMat = new Material(urpLit);
-                _hoseYellowMat.SetColor("_BaseColor", new Color(0.98f, 0.80f, 0.16f));
-                _hoseYellowMat.SetFloat("_Smoothness", 0.45f);
-
-                _steelBrushMat = new Material(urpLit);
-                _steelBrushMat.SetColor("_BaseColor", new Color(0.72f, 0.76f, 0.80f));
-                _steelBrushMat.SetFloat("_Metallic", 0.65f);
-                _steelBrushMat.SetFloat("_Smoothness", 0.60f);
-            }
+            mainMarketSellPoint = marketPoint;
+            scraperBotPrefab = scraperPrefab;
+            collectorBotPrefab = collectorPrefab;
+            sellerTruckPrefab = sellerPrefab;
         }
 
         private void Start()
         {
-            if (economy != null)
-            {
-                economy.OnBotPurchased += HandleBotPurchased;
-            }
+            if (economy != null) economy.OnBotPurchased += HandleBotPurchased;
         }
 
         private void OnDestroy()
         {
             if (economy != null) economy.OnBotPurchased -= HandleBotPurchased;
-            if (_treadDarkMat != null) Destroy(_treadDarkMat);
-            if (_hoseYellowMat != null) Destroy(_hoseYellowMat);
-            if (_steelBrushMat != null) Destroy(_steelBrushMat);
         }
 
-        private void HandleBotPurchased(int bayIndex, bool isCleaner)
+        private void HandleBotPurchased(int zoneIndex, AutomationBotRole role)
         {
             Vector3 spawnPos = bayDirector != null
-                ? bayDirector.GetBayCenter(bayIndex) + new Vector3(Random.Range(-4f, 4f), -1.8f, Random.Range(-4f, 4f))
-                : new Vector3(10f, -2.5f, 0f);
+                ? bayDirector.GetBaySellReceiver(zoneIndex) + new Vector3(Random.Range(-3f, 3f), role == AutomationBotRole.Seller ? 0.05f : 2.2f, Random.Range(-3f, 3f))
+                : new Vector3(0f, 1.5f, 0f);
 
-            GameObject go = BuildLowPolyBotVisual(isCleaner, bayIndex, out Transform spinner);
+            GameObject go = SpawnModeledBotVisual(role, zoneIndex);
             go.transform.SetParent(transform, false);
             go.transform.position = spawnPos;
 
             _bots.Add(new BotAgent
             {
                 Transform = go.transform,
-                Spinner = spinner,
-                BayIndex = bayIndex,
-                IsCleaner = isCleaner,
+                ZoneIndex = zoneIndex,
+                Role = role,
                 TargetPos = spawnPos,
-                TargetNormal = Vector3.up,
                 HasTarget = false,
-                ActionCooldown = Random.Range(0.1f, 0.5f)
+                ActionCooldown = Random.Range(0.1f, 0.4f)
             });
         }
 
-        private GameObject BuildLowPolyBotVisual(bool isCleaner, int bayIndex, out Transform spinner)
+        private GameObject SpawnModeledBotVisual(AutomationBotRole role, int zoneIndex)
         {
-            spinner = null;
-            var root = new GameObject(isCleaner ? $"TrackedHullBot_Bay{bayIndex + 1}" : $"CollectorDrone_Bay{bayIndex + 1}");
-
-            if (isCleaner)
+            GameObject prefab = role switch
             {
-                // EBS-Inspired Industrial Orange-and-Black Tracked Magnetic Hull-Cleaning Robot!
-                // 1. Main armored orange chassis
-                var chassis = CreatePart(PrimitiveType.Cube, "Chassis", root.transform,
-                    new Vector3(0f, 0.18f, 0f), Quaternion.identity, new Vector3(0.68f, 0.24f, 0.88f), cleanerBotMat);
-
-                // 2. Dual dark rubber magnetic caterpillar treads (Left & Right)
-                CreatePart(PrimitiveType.Cube, "LeftTread", root.transform,
-                    new Vector3(-0.38f, 0.08f, 0f), Quaternion.identity, new Vector3(0.18f, 0.20f, 0.96f), _treadDarkMat ?? cleanerBotMat);
-                CreatePart(PrimitiveType.Cube, "RightTread", root.transform,
-                    new Vector3(0.38f, 0.08f, 0f), Quaternion.identity, new Vector3(0.18f, 0.20f, 0.96f), _treadDarkMat ?? cleanerBotMat);
-
-                // 3. Front rotating hull-scrubber drum roller
-                var drum = CreatePart(PrimitiveType.Cylinder, "ScrubberDrum", root.transform,
-                    new Vector3(0f, 0.08f, 0.52f), Quaternion.Euler(0f, 0f, 90f), new Vector3(0.22f, 0.34f, 0.22f), _steelBrushMat ?? collectorDroneMat);
-                spinner = drum.transform;
-
-                // 4. Yellow suction hose mast & sensor beacon on top (signature EBS detail!)
-                CreatePart(PrimitiveType.Cylinder, "SuctionMast", root.transform,
-                    new Vector3(0f, 0.44f, -0.18f), Quaternion.Euler(-16f, 0f, 0f), new Vector3(0.14f, 0.24f, 0.14f), _hoseYellowMat ?? cleanerBotMat);
-                CreatePart(PrimitiveType.Cube, "WorkLight", root.transform,
-                    new Vector3(0f, 0.33f, 0.34f), Quaternion.identity, new Vector3(0.28f, 0.09f, 0.12f), collectorDroneMat);
-                _ = chassis;
-            }
-            else
+                AutomationBotRole.Scraper => scraperBotPrefab,
+                AutomationBotRole.Collector => collectorBotPrefab,
+                _ => sellerTruckPrefab
+            };
+            float scale = role switch
             {
-                // Sleek Twin-Rotor Underwater Collector Drone
-                CreatePart(PrimitiveType.Sphere, "DronePod", root.transform,
-                    Vector3.zero, Quaternion.identity, new Vector3(0.58f, 0.38f, 0.64f), collectorDroneMat);
-                CreatePart(PrimitiveType.Cylinder, "IntakeRing", root.transform,
-                    new Vector3(0f, -0.20f, 0f), Quaternion.identity, new Vector3(0.46f, 0.06f, 0.46f), _hoseYellowMat ?? cleanerBotMat);
+                AutomationBotRole.Scraper => 0.16f,
+                AutomationBotRole.Collector => 0.18f,
+                _ => 0.24f
+            };
 
-                var rotorHub = new GameObject("RotorHub");
-                rotorHub.transform.SetParent(root.transform, false);
-                rotorHub.transform.localPosition = new Vector3(0f, 0.24f, 0f);
-                CreatePart(PrimitiveType.Cube, "BladeA", rotorHub.transform,
-                    Vector3.zero, Quaternion.identity, new Vector3(0.86f, 0.04f, 0.10f), _treadDarkMat ?? cleanerBotMat);
-                CreatePart(PrimitiveType.Cube, "BladeB", rotorHub.transform,
-                    Vector3.zero, Quaternion.Euler(0f, 90f, 0f), new Vector3(0.86f, 0.04f, 0.10f), _treadDarkMat ?? cleanerBotMat);
-                spinner = rotorHub.transform;
+            GameObject root = new GameObject($"{role}Bot_Zone{zoneIndex + 1}");
+            if (prefab != null)
+            {
+                GameObject vis = Instantiate(prefab, root.transform);
+                vis.transform.localPosition = Vector3.zero;
+                vis.transform.localRotation = Quaternion.identity;
+                vis.transform.localScale = Vector3.one * scale;
+                foreach (var c in vis.GetComponentsInChildren<Collider>()) Destroy(c);
             }
-
             return root;
-        }
-
-        private static GameObject CreatePart(PrimitiveType type, string name, Transform parent, Vector3 pos, Quaternion rot, Vector3 scale, Material mat)
-        {
-            var go = GameObject.CreatePrimitive(type);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.transform.localRotation = rot;
-            go.transform.localScale = scale;
-            Destroy(go.GetComponent<Collider>());
-            if (mat != null) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
-            return go;
         }
 
         private void Update()
         {
             if (_bots.Count == 0 || barnacleField == null || pickupSystem == null || economy == null) return;
             float dt = Time.deltaTime;
+            float speedBonus = economy.ZoneRobotSpeedBonus;
 
             for (int i = 0; i < _bots.Count; i++)
             {
                 BotAgent bot = _bots[i];
                 if (bot.Transform == null) continue;
-
                 bot.ActionCooldown -= dt;
-                if (bot.Spinner != null)
-                {
-                    bot.Spinner.Rotate(bot.IsCleaner ? Vector3.right : Vector3.up, 520f * dt, Space.Self);
-                }
 
-                if (bot.IsCleaner) UpdateCleanerBot(bot, dt);
-                else UpdateCollectorDrone(bot, dt);
+                if (bot.Role == AutomationBotRole.Scraper) UpdateScraperBot(bot, dt, speedBonus);
+                else if (bot.Role == AutomationBotRole.Collector) UpdateCollectorBot(bot, dt, speedBonus);
+                else UpdateSellerTruckBot(bot, dt, speedBonus);
             }
         }
 
-        private void UpdateCleanerBot(BotAgent bot, float dt)
+        // 1. SCRAPER BOT (Drone_Saw_Full): saws barnacles off the hull onto the dry-dock floor!
+        private void UpdateScraperBot(BotAgent bot, float dt, float speedBonus)
         {
             if (!bot.HasTarget)
             {
-                if (barnacleField.TryGetRandomAliveInBay(bot.BayIndex, out Vector3 targetPos, out Vector3 normal))
+                if (barnacleField.TryGetRandomAliveInBay(bot.ZoneIndex, out Vector3 targetPos, out Vector3 normal))
                 {
-                    bot.TargetPos = targetPos + normal * 0.34f;
-                    bot.TargetNormal = normal.sqrMagnitude > 0.01f ? normal : Vector3.up;
+                    bot.TargetPos = targetPos + normal * 0.55f;
                     bot.HasTarget = true;
                 }
                 else
                 {
-                    Vector3 center = bayDirector != null ? bayDirector.GetBayCenter(bot.BayIndex) : Vector3.zero;
-                    float ang = Time.time * 0.9f + bot.BayIndex * 2f;
-                    bot.TargetPos = center + new Vector3(Mathf.Cos(ang) * 5f, -2.5f, Mathf.Sin(ang) * 5f);
-                    bot.TargetNormal = Vector3.up;
+                    Vector3 center = bayDirector != null ? bayDirector.GetBayCenter(bot.ZoneIndex) : Vector3.zero;
+                    float ang = Time.time * 0.8f + bot.ZoneIndex * 2f;
+                    bot.TargetPos = center + new Vector3(Mathf.Cos(ang) * 7f, 3.5f, Mathf.Sin(ang) * 7f);
                 }
             }
 
             Vector3 to = bot.TargetPos - bot.Transform.position;
             float dist = to.magnitude;
-            if (dist > 0.45f)
+            if (dist > 0.65f)
             {
                 Vector3 dir = to / dist;
-                bot.Transform.position += dir * (6.8f * dt);
-                Quaternion desired = Quaternion.LookRotation(dir, Vector3.up);
-                bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, desired, 1f - Mathf.Exp(-7f * dt));
+                bot.Transform.position += dir * (6.2f * speedBonus * dt);
+                bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, Quaternion.LookRotation(dir, Vector3.up), 1f - Mathf.Exp(-7f * dt));
             }
-            else
+            else if (bot.ActionCooldown <= 0f)
             {
-                // Magnetic tread orientation: hug the hull surface normal!
-                Vector3 fwd = Vector3.ProjectOnPlane(bot.Transform.forward, bot.TargetNormal);
-                if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.Cross(bot.TargetNormal, Vector3.right);
-                if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-                Quaternion hugRot = Quaternion.LookRotation(fwd.normalized, bot.TargetNormal);
-                bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, hugRot, 1f - Mathf.Exp(-10f * dt));
-
-                if (bot.ActionCooldown <= 0f)
+                bot.ActionCooldown = 0.72f / speedBonus;
+                float botDamage = 2.4f * Mathf.Pow(3.2f, bot.ZoneIndex) * (economy.DamageMultiplier * 0.45f);
+                int scraped = barnacleField.Scrape(bot.TargetPos, 1.25f, botDamage, economy.MaxUnlockedBayIndex, _botDropBuffer, out bool pearl);
+                if (scraped > 0)
                 {
-                    bot.ActionCooldown = 0.42f;
-                    float botDamage = 1.65f * (1f + bot.BayIndex * 0.8f) * (economy != null ? economy.DamageMultiplier * 0.6f : 1f);
-                    int scraped = barnacleField.Scrape(bot.TargetPos, 1.45f, botDamage, economy.MaxUnlockedBayIndex, _botDropBuffer, out bool pearl);
-                    if (scraped > 0)
-                    {
-                        pickupSystem.SpawnScrapedDrops(_botDropBuffer, pearl, playAudio: false);
-                    }
-                    else
-                    {
-                        bot.HasTarget = false;
-                    }
+                    pickupSystem.SpawnScrapedDrops(_botDropBuffer, pearl, playAudio: false);
+                }
+                else
+                {
+                    bot.HasTarget = false;
                 }
             }
         }
 
-        private void UpdateCollectorDrone(BotAgent bot, float dt)
+        // 2. COLLECTOR BOT (Beacon_Drone): scoops fallen barnacles off floor & deposits into Zone Crate!
+        private void UpdateCollectorBot(BotAgent bot, float dt, float speedBonus)
         {
-            Vector3 bayCenter = bayDirector != null ? bayDirector.GetBayCenter(bot.BayIndex) : Vector3.zero;
-            Vector3 sellReceiver = bayDirector != null ? bayDirector.GetBaySellReceiver(bot.BayIndex) : Vector3.zero;
+            Vector3 zoneCenter = bayDirector != null ? bayDirector.GetBayCenter(bot.ZoneIndex) : Vector3.zero;
+            Vector3 cratePos = bayDirector != null ? bayDirector.GetBaySellReceiver(bot.ZoneIndex) : Vector3.zero;
+
+            if (bot.CarryingCargo)
+            {
+                Vector3 target = cratePos + Vector3.up * 1.4f;
+                Vector3 to = target - bot.Transform.position;
+                float d = to.magnitude;
+                if (d > 1.2f)
+                {
+                    Vector3 dir = to / d;
+                    bot.Transform.position += dir * (9.5f * speedBonus * dt);
+                    bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, Quaternion.LookRotation(dir, Vector3.up), 1f - Mathf.Exp(-8f * dt));
+                }
+                else
+                {
+                    // Deposit into Zone Collection Crate (waiting for Seller Truck Bot or Player!)
+                    economy.DepositIntoZoneCrate(bot.ZoneIndex, bot.CargoItems, bot.CargoRawGold);
+                    pickupSystem.EmitSellStream(bot.Transform.position, cratePos, 2, playCoinSfx: false);
+                    bot.CarryingCargo = false;
+                    bot.CargoItems = 0;
+                    bot.CargoRawGold = 0;
+                    bot.HasTarget = false;
+                }
+                return;
+            }
 
             if (!bot.HasTarget)
             {
-                if (pickupSystem.TryFindNearestFloatingPickup(bayCenter, 28f, out Vector3 dropPos))
+                if (pickupSystem.TryFindNearestFloatingPickup(zoneCenter, 38f, out Vector3 dropPos))
                 {
-                    bot.TargetPos = dropPos;
+                    bot.TargetPos = dropPos + Vector3.up * 0.65f;
                     bot.HasTarget = true;
                 }
                 else
                 {
-                    float ang = -Time.time * 1.1f + bot.BayIndex;
-                    bot.TargetPos = bayCenter + new Vector3(Mathf.Cos(ang) * 4f, -1.6f, Mathf.Sin(ang) * 4f);
+                    float ang = -Time.time * 1.0f + bot.ZoneIndex;
+                    bot.TargetPos = cratePos + new Vector3(Mathf.Cos(ang) * 4f, 2.0f, Mathf.Sin(ang) * 4f);
                 }
             }
 
-            Vector3 to = bot.TargetPos - bot.Transform.position;
-            float dist = to.magnitude;
-            if (dist > 0.8f)
+            Vector3 toDrop = bot.TargetPos - bot.Transform.position;
+            float dist = toDrop.magnitude;
+            if (dist > 1.0f)
             {
-                Vector3 dir = to / dist;
-                bot.Transform.position += dir * (10.5f * dt);
+                Vector3 dir = toDrop / dist;
+                bot.Transform.position += dir * (9.5f * speedBonus * dt);
                 bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, Quaternion.LookRotation(dir, Vector3.up), 1f - Mathf.Exp(-9f * dt));
             }
             else if (bot.ActionCooldown <= 0f)
             {
-                bot.ActionCooldown = 0.28f;
-                int scooped = pickupSystem.CollectPickupsNearPoint(bot.Transform.position, 5.2f, 12, out double gold, out double items, out Vector3 lastPos);
+                bot.ActionCooldown = 0.35f / speedBonus;
+                int scooped = pickupSystem.CollectPickupsNearPoint(bot.Transform.position, 4.2f, 12, out double rawGold, out double items, out _);
                 if (scooped > 0)
                 {
-                    economy.AddGold(gold, items);
-                    pickupSystem.EmitSellStream(lastPos, sellReceiver, Mathf.Min(scooped, 4), playCoinSfx: false);
+                    bot.CarryingCargo = true;
+                    bot.CargoItems = items;
+                    bot.CargoRawGold = rawGold;
                 }
                 bot.HasTarget = false;
+            }
+        }
+
+        // 3. SELLER TRUCK BOT (Drone_truck): drives from Zone Crate -> Main Shipyard Market & sells for Gold!
+        private void UpdateSellerTruckBot(BotAgent bot, float dt, float speedBonus)
+        {
+            Vector3 cratePos = bayDirector != null ? bayDirector.GetBaySellReceiver(bot.ZoneIndex) : Vector3.zero;
+            Vector3 marketPos = mainMarketSellPoint != null ? mainMarketSellPoint.position : new Vector3(-4.8f, 1.05f, -1.2f);
+            float groundY = 1.08f;
+
+            Vector3 target = bot.CarryingCargo
+                ? new Vector3(marketPos.x, groundY, marketPos.z)
+                : new Vector3(cratePos.x, groundY, cratePos.z);
+
+            Vector3 to = target - bot.Transform.position;
+            to.y = 0f;
+            float dist = to.magnitude;
+            if (dist > 2.2f)
+            {
+                Vector3 dir = to / dist;
+                Vector3 next = bot.Transform.position + dir * (11.0f * speedBonus * dt);
+                next.y = groundY;
+                bot.Transform.position = next;
+                bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, Quaternion.LookRotation(dir, Vector3.up), 1f - Mathf.Exp(-8f * dt));
+            }
+            else if (bot.ActionCooldown <= 0f)
+            {
+                bot.ActionCooldown = 0.55f / speedBonus;
+                if (bot.CarryingCargo)
+                {
+                    economy.AddGold(bot.CargoRawGold, bot.CargoItems);
+                    pickupSystem.EmitSellStream(bot.Transform.position + Vector3.up, marketPos + Vector3.up, 4, playCoinSfx: false);
+                    bot.CarryingCargo = false;
+                    bot.CargoItems = 0;
+                    bot.CargoRawGold = 0;
+                }
+                else
+                {
+                    double capacity = 60.0 * Mathf.Pow(2.8f, bot.ZoneIndex);
+                    if (economy.WithdrawFromZoneCrate(bot.ZoneIndex, capacity, out double items, out double rawGold))
+                    {
+                        bot.CarryingCargo = true;
+                        bot.CargoItems = items;
+                        bot.CargoRawGold = rawGold;
+                    }
+                }
             }
         }
     }

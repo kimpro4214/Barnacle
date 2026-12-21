@@ -13,7 +13,7 @@ namespace Barnacle.Harbor
     {
         PrefabWithUnderwaterHull = 0,
         SunkenSubmarine = 1,
-        LeviathanWhale = 2,
+        ModeledWhale = 2,
         MegaCruiseLiner = 3
     }
 
@@ -86,6 +86,7 @@ namespace Barnacle.Harbor
 
         private GameObject[] _activeVessels;
         private MeshFilter[] _vesselMeshFilters;
+        private SkinnedMeshRenderer[] _vesselSkinnedRenderers;
         private MeshFilter[][] _extraVesselMeshFilters;
         private bool[] _vesselSkipTopCap;
         private int[] _vesselHostIds;
@@ -145,6 +146,7 @@ namespace Barnacle.Harbor
 
             _activeVessels = new GameObject[bays.Length];
             _vesselMeshFilters = new MeshFilter[bays.Length];
+            _vesselSkinnedRenderers = new SkinnedMeshRenderer[bays.Length];
             _extraVesselMeshFilters = new MeshFilter[bays.Length][];
             _vesselSkipTopCap = new bool[bays.Length];
             _vesselHostIds = new int[bays.Length];
@@ -478,22 +480,46 @@ namespace Barnacle.Harbor
                 barnacleTargetMeshFilter = CreateHullObject(root.transform, "SubmarineHull", subMesh, submarineMaterial);
                 skipTopCap = false;
             }
-            else if (cfg.VisualKind == VesselVisualKind.LeviathanWhale)
+            else if (cfg.VisualKind == VesselVisualKind.ModeledWhale && cfg.ShipPrefab != null)
             {
-                Mesh whaleMesh = VesselMeshGenerator.CreateLeviathanWhaleMesh(cfg.HullHalfWidth, cfg.HullHalfLength, $"LeviathanWhaleMesh_{bayIndex}");
-                barnacleTargetMeshFilter = CreateHullObject(root.transform, "LeviathanWhaleBody", whaleMesh, whaleMaterial);
+                // REAL MODELED 3D LOW-POLY WHALE (Whale_LowPoly.prefab — ZERO primitive cubes!)
+                GameObject whaleVis = Instantiate(cfg.ShipPrefab, root.transform);
+                whaleVis.name = "ModeledWhaleVisual";
+                whaleVis.transform.localPosition = new Vector3(0f, cfg.PrefabYOffset, 0f);
+                whaleVis.transform.localRotation = Quaternion.identity;
+                whaleVis.transform.localScale = Vector3.one * cfg.PrefabScale;
+
+                // Pause idle swim animation slightly or keep calm dry-dock pose so baked barnacles stay aligned cleanly
+                var anim = whaleVis.GetComponentInChildren<Animator>();
+                if (anim != null) anim.enabled = false;
+
+                var smr = whaleVis.GetComponentInChildren<SkinnedMeshRenderer>();
+                _vesselSkinnedRenderers[bayIndex] = smr;
+                barnacleTargetMeshFilter = smr == null ? whaleVis.GetComponentInChildren<MeshFilter>() : null;
                 skipTopCap = false;
             }
             else if (cfg.VisualKind == VesselVisualKind.MegaCruiseLiner)
             {
+                // REAL 27,542-TRI MODELED CRUISE LINER PREFAB + outward red lower hull skin for dense barnacles!
+                if (cfg.ShipPrefab != null)
+                {
+                    GameObject cruiseVis = Instantiate(cfg.ShipPrefab, root.transform);
+                    cruiseVis.name = "ModeledCruiseLinerVisual";
+                    cruiseVis.transform.localPosition = new Vector3(0f, cfg.PrefabYOffset, 0f);
+                    cruiseVis.transform.localRotation = Quaternion.identity;
+                    cruiseVis.transform.localScale = Vector3.one * cfg.PrefabScale;
+                    foreach (var mf in cruiseVis.GetComponentsInChildren<MeshFilter>())
+                    {
+                        if (mf.sharedMesh != null && mf.gameObject.GetComponent<Collider>() == null)
+                        {
+                            var mc = mf.gameObject.AddComponent<MeshCollider>();
+                            mc.sharedMesh = mf.sharedMesh;
+                        }
+                    }
+                }
+
                 Mesh hullMesh = VesselMeshGenerator.CreateUnderwaterHullMesh(cfg.HullHalfWidth, cfg.HullDepth, cfg.HullHalfLength, $"MegaCruiseHull_{bayIndex}");
                 barnacleTargetMeshFilter = CreateHullObject(root.transform, "MegaCruiseLowerHull", hullMesh, hullRedMaterial);
-                VesselMeshGenerator.BuildMegaCruiseSuperstructure(
-                    root.transform, cfg.HullHalfWidth, cfg.HullDepth, cfg.HullHalfLength,
-                    cruiseWhiteMaterial ?? hullRedMaterial,
-                    cruiseNavyMaterial ?? submarineMaterial,
-                    hullRedMaterial,
-                    cruiseGoldMaterial ?? hullRedMaterial);
                 skipTopCap = true;
             }
             else
@@ -546,7 +572,24 @@ namespace Barnacle.Harbor
             double goldScale = Math.Pow(1.6, cycle - 1);
             float hpScale = 1f + (cycle - 1) * 0.35f;
 
-            if (barnacleField == null || _vesselMeshFilters[bayIndex] == null) return;
+            if (barnacleField == null) return;
+
+            if (_vesselSkinnedRenderers[bayIndex] != null)
+            {
+                _vesselHostIds[bayIndex] = barnacleField.RegisterSkinnedMeshHost(
+                    bayIndex,
+                    _vesselSkinnedRenderers[bayIndex],
+                    cfg.VisualBarnacleCount,
+                    cfg.CountWeightPerBarnacle * weightScale,
+                    cfg.GoldPerBarnacle * goldScale,
+                    cfg.BarnacleHp * hpScale,
+                    cfg.ScaleMin,
+                    cfg.ScaleMax,
+                    seed: 4214 + bayIndex * 311 + cycle * 47);
+                return;
+            }
+
+            if (_vesselMeshFilters[bayIndex] == null) return;
 
             int extraCount = _extraVesselMeshFilters[bayIndex] != null ? _extraVesselMeshFilters[bayIndex].Length : 0;
             int perVesselVisual = Mathf.Max(200, cfg.VisualBarnacleCount / (1 + extraCount));
