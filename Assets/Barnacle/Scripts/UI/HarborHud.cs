@@ -1,0 +1,1345 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using Barnacle.Barnacles;
+using Barnacle.Core;
+using Barnacle.Harbor;
+using Barnacle.Player;
+
+namespace Barnacle.UI
+{
+    /// <summary>
+    /// Commercial Steam-grade Unity UGUI HUD & Upgrade Modal modeled directly after Quadrillion Carrots:
+    /// - Warm cream/parchment rounded cards (#F7F1E3), tan borders, espresso typography, sea-teal progress bars,
+    ///   warm coral-orange active highlights (#F28024), honey-gold coin badges, and red affordability dots!
+    /// - Zero OnGUI! Pure Canvas + CanvasScaler (1920x1080) + EventSystem (InputSystemUIInputModule).
+    /// - Folder-tabbed Upgrade Modal ([Q]/[E]) with Circular Radial-Ring Upgrade Nodes & Right Details Inspector.
+    /// </summary>
+    public class HarborHud : MonoBehaviour
+    {
+        // --- Quadrillion Carrots Warm Maritime Palette ---
+        private static readonly Color ColCream = new(0.969f, 0.945f, 0.890f, 0.97f);
+        private static readonly Color ColParchment = new(0.925f, 0.886f, 0.800f, 1f);
+        private static readonly Color ColTabInactive = new(0.847f, 0.792f, 0.690f, 0.96f);
+        private static readonly Color ColBorder = new(0.796f, 0.725f, 0.596f, 1f);
+        private static readonly Color ColTextDark = new(0.180f, 0.149f, 0.118f, 1f);
+        private static readonly Color ColTextMuted = new(0.420f, 0.373f, 0.314f, 1f);
+        private static readonly Color ColTeal = new(0.275f, 0.635f, 0.502f, 1f);
+        private static readonly Color ColTrack = new(0.863f, 0.820f, 0.729f, 1f);
+        private static readonly Color ColOrange = new(0.949f, 0.502f, 0.141f, 1f);
+        private static readonly Color ColGold = new(0.949f, 0.714f, 0.161f, 1f);
+        private static readonly Color ColCyan = new(0.220f, 0.745f, 0.855f, 1f);
+        private static readonly Color ColRedDot = new(0.910f, 0.278f, 0.231f, 1f);
+        private static readonly Color ColDarkPill = new(0.145f, 0.133f, 0.122f, 0.84f);
+        private static readonly Color ColShadow = new(0.08f, 0.06f, 0.04f, 0.22f);
+
+        private static readonly string[] StatShortTags = { "PWR", "SWP", "NET", "O2", "FIN" };
+        private static readonly string[] ToolShortTags = { "PTY", "WDE", "BRS", "JET" };
+
+        [SerializeField] private BarnacleClusterField barnacleField;
+        [SerializeField] private BarnaclePickupSystem pickupSystem;
+        [SerializeField] private HarborEconomyManager economy;
+        [SerializeField] private HarborVitalsAndBag vitalsAndBag;
+        [SerializeField] private HarborToolController toolController;
+        [SerializeField] private HarborPlayerController playerController;
+        [SerializeField] private HarborBayDirector bayDirector;
+        [SerializeField] private DockMerchantNpc merchantNpc;
+        [SerializeField] private DepartureBellInteractable departureBell;
+        [SerializeField] private DockLadderTrigger[] dockLadders;
+
+        private ProceduralUiSpriteSet _sprites;
+        private Font _font;
+        private Canvas _canvas;
+
+        // HUD Groups
+        private GameObject _gameplayHudRoot;
+        private GameObject _cutsceneRoot;
+        private GameObject _shopRoot;
+
+        // Top-Left Zone Card
+        private Text _zoneBadgeNumText;
+        private Text _zoneTitleText;
+        private Image _zoneTagBg;
+        private Text _zoneTagText;
+        private Image _zoneBarFill;
+        private Text _zoneCountText;
+        private Text _zonePctText;
+        private Text _zoneFooterText;
+        private Text _hqMiniText;
+
+        // Top-Right Gold & Upgrade Pill
+        private Text _goldValueText;
+        private GameObject _gpsRowObj;
+        private Text _gpsValueText;
+        private GameObject _upgradeRedDot;
+
+        // Bottom-Left Bag, O2 & Tool Hotbar
+        private Image _bagFill;
+        private Text _bagValueText;
+        private GameObject _o2CardObj;
+        private Image _o2Fill;
+        private Text _o2ValueText;
+        private Image[] _toolSlotBgs;
+        private Image[] _toolSlotBorders;
+        private Text[] _toolSlotKeyTexts;
+        private Text[] _toolSlotNameTexts;
+        private RectTransform[] _toolSlotRects;
+
+        // Center Crosshair, Prompt, Banner, Hold-R, Resume
+        private Image _crosshairDot;
+        private GameObject _aimHpObj;
+        private Image _aimHpFill;
+        private GameObject _contextPromptObj;
+        private Text _contextKeyText;
+        private Text _contextLabelText;
+        private GameObject _bannerObj;
+        private Text _bannerText;
+        private GameObject _holdReturnObj;
+        private Image _holdReturnFill;
+        private GameObject _resumePillObj;
+        private GameObject _crouchPillObj;
+
+        // Floating Gold Popups
+        private struct FloatingPopupSlot
+        {
+            public RectTransform Rect;
+            public Text Label;
+            public float Age;
+            public float Duration;
+            public bool Active;
+        }
+        private readonly List<FloatingPopupSlot> _popupPool = new(8);
+
+        // Cutscene Letterbox
+        private Text _cutsceneHeadlineText;
+        private Text _cutsceneSubText;
+
+        // Upgrade Modal (Quadrillion Carrots Style!)
+        private int _shopTab;      // 0: Player, 1: Tools, 2: Dock HQ, 3: Robots
+        private int _selectedNode; // Selected circular node index inside active tab
+        private bool _wasShopOpen;
+
+        private Image[] _tabBgs;
+        private Text[] _tabTexts;
+        private GameObject[] _tabRedDots;
+        private Text _shopHeaderTitle;
+        private Text _shopGoldText;
+
+        private struct NodeWidget
+        {
+            public GameObject Root;
+            public Button Button;
+            public Image SelectionRing;
+            public Image ProgressRing;
+            public Image InnerCircle;
+            public Text CenterTag;
+            public Text BottomPillText;
+            public Text LabelText;
+            public GameObject RedDot;
+        }
+        private NodeWidget[] _nodeWidgets;
+
+        // Right Details Inspector
+        private Text _detailBadgeText;
+        private Image _detailBadgeCircle;
+        private Text _detailTitleText;
+        private Text _detailSubText;
+        private Text _detailDescText;
+        private Text _detailStatBoxText;
+        private GameObject _detailCostRow;
+        private Text _detailCostText;
+        private Button _detailActionBtn;
+        private Image _detailActionBtnBg;
+        private Text _detailActionBtnText;
+
+        public void WireReferences(
+            BarnacleClusterField field,
+            BarnaclePickupSystem pickup,
+            HarborEconomyManager econ,
+            HarborVitalsAndBag vitals,
+            HarborToolController tool,
+            HarborPlayerController player,
+            HarborBayDirector director,
+            DockMerchantNpc merchant,
+            DepartureBellInteractable bell,
+            DockLadderTrigger[] ladders)
+        {
+            barnacleField = field;
+            pickupSystem = pickup;
+            economy = econ;
+            vitalsAndBag = vitals;
+            toolController = tool;
+            playerController = player;
+            bayDirector = director;
+            merchantNpc = merchant;
+            departureBell = bell;
+            dockLadders = ladders;
+        }
+
+        private void Awake()
+        {
+            _sprites = new ProceduralUiSpriteSet();
+            _font = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "Malgun Gothic", "Arial" }, 28);
+            if (_font == null) _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            BuildCanvasHierarchy();
+        }
+
+        private void OnEnable() => DockSellHopper.OnAnyGoldDelivered += HandleGoldBurst;
+        private void OnDisable() => DockSellHopper.OnAnyGoldDelivered -= HandleGoldBurst;
+
+        private void OnDestroy()
+        {
+            _sprites?.Dispose();
+            if (_font != null && _font.name != "LegacyRuntime") Destroy(_font);
+        }
+
+        private void HandleGoldBurst(double amount)
+        {
+            for (int i = 0; i < _popupPool.Count; i++)
+            {
+                if (_popupPool[i].Active) continue;
+                var slot = _popupPool[i];
+                slot.Active = true;
+                slot.Age = 0f;
+                slot.Duration = 1.45f;
+                slot.Label.text = $"+{BigNumberFormatter.Format(amount)} G";
+                slot.Label.gameObject.SetActive(true);
+                _popupPool[i] = slot;
+                return;
+            }
+        }
+
+        private void Update()
+        {
+            bool cutscene = bayDirector != null && bayDirector.IsCutsceneActive;
+            bool shopOpen = economy != null && economy.IsShopOpen;
+
+            if (_cutsceneRoot != null) _cutsceneRoot.SetActive(cutscene);
+            if (_gameplayHudRoot != null) _gameplayHudRoot.SetActive(!cutscene);
+            if (_shopRoot != null) _shopRoot.SetActive(!cutscene && shopOpen);
+
+            if (cutscene)
+            {
+                _cutsceneHeadlineText.text = bayDirector.CutsceneHeadline ?? "";
+                _cutsceneSubText.text = bayDirector.CutsceneSubtitle ?? "";
+                return;
+            }
+
+            if (shopOpen && !_wasShopOpen)
+            {
+                _selectedNode = 0;
+                RefreshShopModal();
+            }
+            _wasShopOpen = shopOpen;
+
+            UpdateTopLeftZoneCard();
+            UpdateTopRightGoldAndUpgrade();
+            UpdateBottomLeftVitalsAndTools();
+            UpdateCenterHud(shopOpen);
+            UpdateFloatingPopups();
+
+            if (shopOpen)
+            {
+                HandleShopHotkeys();
+                RefreshShopModal();
+            }
+        }
+
+        // =========================================================================
+        // 1. LIVE HUD UPDATES
+        // =========================================================================
+        private void UpdateTopLeftZoneCard()
+        {
+            if (barnacleField == null || bayDirector == null) return;
+            int bay = bayDirector.FocusedBayIndex;
+            var st = barnacleField.GetBayStats(bay);
+
+            _zoneBadgeNumText.text = (bay + 1).ToString();
+            _zoneTitleText.text = bayDirector.GetBayVesselName(bay);
+
+            float pct01 = Mathf.Clamp01(st.ClearedPercent / 100f);
+            _zoneBarFill.fillAmount = pct01;
+            _zoneBarFill.color = st.IsCleared ? ColGold : ColTeal;
+
+            double cleaned = Math.Max(0, st.WeightedTotal - st.WeightedRemaining);
+            _zoneCountText.text = $"{BigNumberFormatter.Format(cleaned)} / {BigNumberFormatter.Format(st.WeightedTotal)}";
+            _zonePctText.text = $"{st.ClearedPercent:F0}%";
+
+            bool bellReady = departureBell != null && departureBell.HasClearedShipReady;
+            if (st.IsCleared || bellReady)
+            {
+                _zoneTagBg.color = ColGold;
+                _zoneTagText.text = "CLEAN!";
+                _zoneFooterText.text = "Sell haul & ring [E] Harbor Bell";
+                _zoneFooterText.color = ColOrange;
+            }
+            else
+            {
+                _zoneTagBg.color = bay == 0 ? ColOrange : ColTeal;
+                _zoneTagText.text = bay == 0 ? "DRY-DOCK" : $"ZONE {bay + 1}";
+                _zoneFooterText.text = bay == 0 ? "LMB Scrape · [Ctrl/C] Crouch under hull" : "Dive & deploy hull robots";
+                _zoneFooterText.color = ColTextMuted;
+            }
+
+            int hqLv = economy != null ? economy.DockHqLevel : 1;
+            int bots = economy != null ? economy.TotalBotsDeployed() : 0;
+            int loose = pickupSystem != null ? pickupSystem.ActiveFloatingCount : 0;
+            string extra = bots > 0 ? $"   ·   Bots: {bots}" : (loose > 0 ? $"   ·   Loose: {loose}" : "");
+            _hqMiniText.text = $"Harbor HQ Lv.{hqLv}{extra}";
+        }
+
+        private void UpdateTopRightGoldAndUpgrade()
+        {
+            double gold = economy != null ? economy.Gold : 0;
+            double gps = economy != null ? economy.CurrentGps : 0;
+            _goldValueText.text = BigNumberFormatter.Format(gold);
+
+            bool showGps = gps >= 0.5;
+            if (_gpsRowObj.activeSelf != showGps) _gpsRowObj.SetActive(showGps);
+            if (showGps) _gpsValueText.text = $"+{BigNumberFormatter.Format(gps)} /s";
+
+            bool anyAffordable = economy != null && economy.HasAnyAffordableUpgrade();
+            if (_upgradeRedDot.activeSelf != anyAffordable) _upgradeRedDot.SetActive(anyAffordable);
+            if (anyAffordable)
+            {
+                float pulse = 1f + Mathf.Sin(Time.unscaledTime * 6f) * 0.14f;
+                _upgradeRedDot.transform.localScale = Vector3.one * pulse;
+            }
+        }
+
+        private void UpdateBottomLeftVitalsAndTools()
+        {
+            if (vitalsAndBag != null)
+            {
+                _bagFill.fillAmount = vitalsAndBag.BagRatio;
+                _bagFill.color = vitalsAndBag.IsBagFull ? ColRedDot : ColOrange;
+                string pend = vitalsAndBag.PendingGold > 0 ? $" (+{BigNumberFormatter.Format(vitalsAndBag.PendingGold)}G)" : "";
+                _bagValueText.text = $"{BigNumberFormatter.Format(vitalsAndBag.BagCount)} / {BigNumberFormatter.Format(vitalsAndBag.MaxBagCapacity)}{pend}";
+
+                bool showO2 = vitalsAndBag.OxygenRatio < 0.99f;
+                if (_o2CardObj.activeSelf != showO2) _o2CardObj.SetActive(showO2);
+                if (showO2)
+                {
+                    _o2Fill.fillAmount = vitalsAndBag.OxygenRatio;
+                    _o2Fill.color = vitalsAndBag.IsLowOxygen ? ColRedDot : ColCyan;
+                    _o2ValueText.text = $"O2  {vitalsAndBag.CurrentOxygen:F0} / {vitalsAndBag.MaxOxygen:F0}s";
+                }
+            }
+
+            if (toolController != null && _toolSlotBgs != null)
+            {
+                for (int i = 0; i < _toolSlotBgs.Length; i++)
+                {
+                    bool unlocked = economy == null || economy.IsToolUnlocked(i);
+                    bool active = toolController.CurrentTierIndex == i;
+
+                    _toolSlotBgs[i].color = active ? ColOrange : (unlocked ? ColCream : new Color(0.82f, 0.78f, 0.70f, 0.58f));
+                    _toolSlotBorders[i].color = active ? Color.white : (unlocked ? ColBorder : new Color(0.65f, 0.60f, 0.52f, 0.45f));
+                    _toolSlotNameTexts[i].color = active ? Color.white : (unlocked ? ColTextDark : ColTextMuted);
+                    _toolSlotKeyTexts[i].color = active ? new Color(1f, 0.95f, 0.85f) : ColTextMuted;
+                    _toolSlotNameTexts[i].text = unlocked ? toolController.GetShortLabel(i) : "Locked";
+
+                    float targetScale = active ? 1.07f : 1.0f;
+                    _toolSlotRects[i].localScale = Vector3.Lerp(_toolSlotRects[i].localScale, Vector3.one * targetScale, Time.unscaledDeltaTime * 14f);
+                }
+            }
+        }
+
+        private void UpdateCenterHud(bool shopOpen)
+        {
+            bool showAim = !shopOpen && Cursor.lockState == CursorLockMode.Locked;
+            _crosshairDot.gameObject.SetActive(showAim);
+
+            bool aiming = showAim && toolController != null && toolController.AimingAtBarnacle;
+            _crosshairDot.color = aiming ? ColOrange : new Color(1f, 1f, 1f, 0.85f);
+            _crosshairDot.rectTransform.sizeDelta = aiming ? new Vector2(10f, 10f) : new Vector2(6f, 6f);
+            _aimHpObj.SetActive(aiming);
+            if (aiming) _aimHpFill.fillAmount = toolController.AimedBarnacleHp01;
+
+            // Context Prompt Pill
+            string prompt = null;
+            if (!shopOpen)
+            {
+                if (dockLadders != null)
+                {
+                    for (int i = 0; i < dockLadders.Length; i++)
+                    {
+                        if (dockLadders[i] != null && dockLadders[i].IsPlayerInRange)
+                        {
+                            prompt = "Climb Ladder onto Harbor Dock";
+                            break;
+                        }
+                    }
+                }
+                if (prompt == null && departureBell != null && departureBell.IsPlayerInRange)
+                    prompt = "Ring Harbor Bell — Claim Bonus & Next Barnacle Tier";
+                else if (prompt == null && merchantNpc != null && merchantNpc.IsPlayerInRange)
+                    prompt = "Harbor Mechanic — Upgrades, HQ & Robots";
+            }
+
+            bool hasPrompt = !string.IsNullOrEmpty(prompt);
+            if (_contextPromptObj.activeSelf != hasPrompt) _contextPromptObj.SetActive(hasPrompt);
+            if (hasPrompt)
+            {
+                _contextKeyText.text = "E";
+                _contextLabelText.text = prompt;
+            }
+
+            // Active Banner
+            bool hasBanner = !shopOpen && vitalsAndBag != null && !string.IsNullOrEmpty(vitalsAndBag.ActiveBanner);
+            if (_bannerObj.activeSelf != hasBanner) _bannerObj.SetActive(hasBanner);
+            if (hasBanner) _bannerText.text = vitalsAndBag.ActiveBanner;
+
+            // Hold-R Dock Return Progress
+            bool holdingR = !shopOpen && vitalsAndBag != null && vitalsAndBag.ReturnHoldProgress > 0.01f;
+            if (_holdReturnObj.activeSelf != holdingR) _holdReturnObj.SetActive(holdingR);
+            if (holdingR) _holdReturnFill.fillAmount = vitalsAndBag.ReturnHoldProgress;
+
+            // Click-to-Resume indicator when cursor unlocked outside shop
+            bool showResume = !shopOpen && Cursor.lockState != CursorLockMode.Locked;
+            if (_resumePillObj.activeSelf != showResume) _resumePillObj.SetActive(showResume);
+
+            // Crouch indicator badge when ducked under the boat keel
+            bool crouched = !shopOpen && playerController != null && playerController.IsCrouching;
+            if (_crouchPillObj != null && _crouchPillObj.activeSelf != crouched) _crouchPillObj.SetActive(crouched);
+        }
+
+        private void UpdateFloatingPopups()
+        {
+            for (int i = 0; i < _popupPool.Count; i++)
+            {
+                if (!_popupPool[i].Active) continue;
+                var slot = _popupPool[i];
+                slot.Age += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(slot.Age / slot.Duration);
+                slot.Rect.anchoredPosition = new Vector2(0f, 80f + t * 95f);
+                slot.Label.color = new Color(ColGold.r, ColGold.g, ColGold.b, 1f - t * t);
+                if (slot.Age >= slot.Duration)
+                {
+                    slot.Active = false;
+                    slot.Label.gameObject.SetActive(false);
+                }
+                _popupPool[i] = slot;
+            }
+        }
+
+        // =========================================================================
+        // 2. UPGRADE MODAL LOGIC (QUADRILLION CARROTS FOLDER TABS + CIRCULAR NODES)
+        // =========================================================================
+        private void HandleShopHotkeys()
+        {
+            Keyboard kb = Keyboard.current;
+            if (kb == null) return;
+
+            if (kb.qKey.wasPressedThisFrame)
+            {
+                _shopTab = (_shopTab + 3) % 4;
+                _selectedNode = 0;
+            }
+            else if (kb.eKey.wasPressedThisFrame)
+            {
+                _shopTab = (_shopTab + 1) % 4;
+                _selectedNode = 0;
+            }
+            else if (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame)
+            {
+                ExecuteSelectedAction();
+            }
+        }
+
+        private int GetActiveTabNodeCount()
+        {
+            if (economy == null) return 0;
+            return _shopTab switch
+            {
+                0 => economy.StatConfigs.Length,         // 5 Diver Stats
+                1 => economy.ToolCount,                  // 4 Tools
+                2 => HarborEconomyManager.MaxDockHqLevel,// 5 Bays / Dock HQ Tiers
+                3 => 6,                                  // 3 Unlocked/Next Bays x (Cleaner + Collector) -> up to 6 or 8
+                _ => 0
+            };
+        }
+
+        private void RefreshShopModal()
+        {
+            if (economy == null) return;
+
+            string[] tabTitles = { "Player Upgrades", "Scraping Tools", "Harbor HQ & Bays", "Automation Robots" };
+            bool[] tabDots =
+            {
+                economy.HasAffordableStat(),
+                economy.HasAffordableTool(),
+                economy.HasAffordableDockHq(),
+                economy.HasAffordableBot()
+            };
+
+            _shopHeaderTitle.text = tabTitles[_shopTab];
+            _shopGoldText.text = BigNumberFormatter.Format(economy.Gold);
+
+            for (int t = 0; t < 4; t++)
+            {
+                bool active = t == _shopTab;
+                _tabBgs[t].color = active ? ColCream : ColTabInactive;
+                _tabTexts[t].color = active ? ColTextDark : ColTextMuted;
+                _tabRedDots[t].SetActive(tabDots[t]);
+            }
+
+            int count = _shopTab == 3 ? Math.Min(10, (economy.MaxUnlockedBayIndex + 1) * 2) : GetActiveTabNodeCount();
+            if (_selectedNode >= count) _selectedNode = Mathf.Max(0, count - 1);
+
+            int cols = count > 6 ? 4 : 3;
+            float colStep = cols == 4 ? 140f : 182f;
+            float startX = cols == 4 ? 14f : 40f;
+
+            for (int i = 0; i < _nodeWidgets.Length; i++)
+            {
+                bool show = i < count;
+                _nodeWidgets[i].Root.SetActive(show);
+                if (!show) continue;
+
+                int c = i % cols;
+                int r = i / cols;
+                var rt = _nodeWidgets[i].Root.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(startX + c * colStep, -24f - r * 156f);
+
+                ConfigureNodeWidget(i, _nodeWidgets[i]);
+            }
+
+            UpdateDetailsInspector(_selectedNode);
+        }
+
+        private void ConfigureNodeWidget(int idx, NodeWidget w)
+        {
+            bool selected = idx == _selectedNode;
+            w.SelectionRing.gameObject.SetActive(selected);
+
+            if (_shopTab == 0)
+            {
+                // Player Stat Upgrades
+                var cfg = economy.StatConfigs[idx];
+                int lv = economy.GetStatLevel(cfg.Type);
+                bool maxed = economy.IsStatMaxed(idx);
+                double cost = economy.GetStatCost(idx);
+                bool canBuy = !maxed && economy.Gold >= cost;
+
+                w.ProgressRing.fillAmount = cfg.MaxLevel > 0 ? lv / (float)cfg.MaxLevel : 1f;
+                w.ProgressRing.color = maxed ? ColGold : ColTeal;
+                w.InnerCircle.color = maxed ? new Color(0.99f, 0.94f, 0.78f) : ColCream;
+                w.CenterTag.text = StatShortTags[idx % StatShortTags.Length];
+                w.CenterTag.color = ColTextDark;
+                w.BottomPillText.text = maxed ? "MAX" : $"{lv}/{cfg.MaxLevel}";
+                w.LabelText.text = cfg.Name;
+                w.RedDot.SetActive(canBuy);
+            }
+            else if (_shopTab == 1)
+            {
+                // Tools
+                bool unlocked = economy.IsToolUnlocked(idx);
+                bool equipped = toolController != null && toolController.CurrentTierIndex == idx;
+                double cost = economy.GetToolCost(idx);
+                bool canBuy = !unlocked && economy.Gold >= cost;
+
+                w.ProgressRing.fillAmount = unlocked ? 1f : 0f;
+                w.ProgressRing.color = equipped ? ColOrange : ColTeal;
+                w.InnerCircle.color = equipped ? new Color(0.99f, 0.90f, 0.80f) : ColCream;
+                w.CenterTag.text = ToolShortTags[idx % ToolShortTags.Length];
+                w.CenterTag.color = unlocked ? ColTextDark : ColTextMuted;
+                w.BottomPillText.text = equipped ? "EQUIP" : (unlocked ? "OWNED" : $"{BigNumberFormatter.Format(cost)}G");
+                w.LabelText.text = economy.GetToolName(idx);
+                w.RedDot.SetActive(canBuy);
+            }
+            else if (_shopTab == 2)
+            {
+                // Dock HQ & 5 Harbor Bays
+                int reqLv = idx + 1;
+                bool unlocked = economy.DockHqLevel >= reqLv;
+                bool isNext = economy.DockHqLevel + 1 == reqLv;
+                var st = barnacleField != null ? barnacleField.GetBayStats(idx) : default;
+                bool canBuy = isNext && economy.Gold >= economy.GetNextDockHqCost();
+
+                w.ProgressRing.fillAmount = unlocked ? Mathf.Clamp01(st.ClearedPercent / 100f) : 0f;
+                w.ProgressRing.color = st.IsCleared ? ColGold : ColTeal;
+                w.InnerCircle.color = unlocked ? ColCream : ColParchment;
+                w.CenterTag.text = $"B{reqLv}";
+                w.CenterTag.color = unlocked ? ColTextDark : ColTextMuted;
+                w.BottomPillText.text = unlocked ? (st.IsCleared ? "CLEAN" : $"{st.ClearedPercent:F0}%") : (isNext ? $"HQ {reqLv}" : "LOCK");
+                w.LabelText.text = bayDirector != null ? bayDirector.GetBayVesselName(idx) : $"Bay {reqLv}";
+                w.RedDot.SetActive(canBuy);
+            }
+            else
+            {
+                // Automation Bots (pairs: even = Cleaner Bot, odd = Collector Drone per unlocked bay)
+                int bay = idx / 2;
+                bool isCleaner = (idx % 2) == 0;
+                int owned = isCleaner ? economy.GetCleanerBots(bay) : economy.GetCollectorDrones(bay);
+                double cost = isCleaner ? economy.GetCleanerBotCost(bay) : economy.GetCollectorDroneCost(bay);
+                bool canBuy = economy.Gold >= cost;
+
+                w.ProgressRing.fillAmount = Mathf.Clamp01(owned / 6f);
+                w.ProgressRing.color = isCleaner ? ColOrange : ColCyan;
+                w.InnerCircle.color = ColCream;
+                w.CenterTag.text = isCleaner ? $"BOT{bay + 1}" : $"DRN{bay + 1}";
+                w.CenterTag.color = ColTextDark;
+                w.BottomPillText.text = $"x{owned}";
+                w.LabelText.text = isCleaner ? $"Bay {bay + 1} Cleaner" : $"Bay {bay + 1} Drone";
+                w.RedDot.SetActive(canBuy);
+            }
+        }
+
+        private void UpdateDetailsInspector(int idx)
+        {
+            if (_shopTab == 0)
+            {
+                var cfg = economy.StatConfigs[idx];
+                int lv = economy.GetStatLevel(cfg.Type);
+                bool maxed = economy.IsStatMaxed(idx);
+                double cost = economy.GetStatCost(idx);
+                bool canAfford = !maxed && economy.Gold >= cost;
+
+                _detailBadgeCircle.color = ColTeal;
+                _detailBadgeText.text = StatShortTags[idx % StatShortTags.Length];
+                _detailTitleText.text = cfg.Name;
+                _detailSubText.text = $"Level {lv} / {cfg.MaxLevel}";
+                _detailDescText.text = cfg.Effect;
+                _detailStatBoxText.text = GetStatDeltaSummary(cfg.Type, lv, maxed);
+
+                _detailCostRow.SetActive(!maxed);
+                _detailCostText.text = $"{BigNumberFormatter.Format(cost)} G";
+                _detailCostText.color = canAfford ? ColTextDark : ColRedDot;
+
+                _detailActionBtn.interactable = canAfford;
+                _detailActionBtnBg.color = maxed ? ColBorder : (canAfford ? ColOrange : ColTabInactive);
+                _detailActionBtnText.text = maxed ? "MAX LEVEL" : "Purchase";
+            }
+            else if (_shopTab == 1)
+            {
+                bool unlocked = economy.IsToolUnlocked(idx);
+                bool equipped = toolController != null && toolController.CurrentTierIndex == idx;
+                double cost = economy.GetToolCost(idx);
+                bool canAfford = !unlocked && economy.Gold >= cost;
+
+                _detailBadgeCircle.color = equipped ? ColOrange : ColTeal;
+                _detailBadgeText.text = ToolShortTags[idx % ToolShortTags.Length];
+                _detailTitleText.text = economy.GetToolName(idx);
+                _detailSubText.text = equipped ? "Currently Equipped" : (unlocked ? "Unlocked Tool" : $"Tier {idx + 1} Scraper");
+                _detailDescText.text = economy.GetToolDesc(idx);
+                _detailStatBoxText.text = idx switch
+                {
+                    0 => "Curved 21cm steel putty blade ('껌칼')\nTight dry-dock & hull scraping",
+                    1 => "Wide 34cm flared hull blade\n+70% Sweep Radius · +57% Power",
+                    2 => "High-RPM Motorized Wire Brush\n+150% Sweep Radius · Rapid Ticks",
+                    _ => "Industrial Hydro-Jet Blaster\n8.4m Range · Colossal 2.5m Blast"
+                };
+
+                _detailCostRow.SetActive(!unlocked);
+                _detailCostText.text = $"{BigNumberFormatter.Format(cost)} G";
+                _detailCostText.color = canAfford ? ColTextDark : ColRedDot;
+
+                _detailActionBtn.interactable = unlocked ? !equipped : canAfford;
+                _detailActionBtnBg.color = equipped ? ColTeal : (unlocked || canAfford ? ColOrange : ColTabInactive);
+                _detailActionBtnText.text = equipped ? "Equipped" : (unlocked ? "Equip Tool" : "Unlock Tool");
+            }
+            else if (_shopTab == 2)
+            {
+                int reqLv = idx + 1;
+                bool unlocked = economy.DockHqLevel >= reqLv;
+                bool isNext = economy.DockHqLevel + 1 == reqLv;
+                var st = barnacleField != null ? barnacleField.GetBayStats(idx) : default;
+                double cost = economy.GetNextDockHqCost();
+                bool canAfford = isNext && economy.Gold >= cost;
+
+                _detailBadgeCircle.color = unlocked ? ColTeal : ColOrange;
+                _detailBadgeText.text = $"HQ{reqLv}";
+                _detailTitleText.text = bayDirector != null ? bayDirector.GetBayVesselName(idx) : $"Bay {reqLv}";
+                _detailSubText.text = economy.GetDockHqTitle(reqLv);
+                _detailDescText.text = unlocked
+                    ? $"Harbor Bay {reqLv} is OPEN! Scrape its giant crust mats or deploy autonomous hull robots."
+                    : "Upgrade Harbor HQ to expand your pier structures, drop the buoy barrier, and unlock this Bay!";
+                _detailStatBoxText.text = $"Barnacles Left: {BigNumberFormatter.Format(st.WeightedRemaining)} / {BigNumberFormatter.Format(st.WeightedTotal)}\nCleared: {st.ClearedPercent:F1}%";
+
+                _detailCostRow.SetActive(isNext);
+                _detailCostText.text = $"{BigNumberFormatter.Format(cost)} G";
+                _detailCostText.color = canAfford ? ColTextDark : ColRedDot;
+
+                if (unlocked && st.IsCleared)
+                {
+                    _detailActionBtn.interactable = true;
+                    _detailActionBtnBg.color = ColGold;
+                    _detailActionBtnText.text = "Claim Bonus & Next Tier";
+                }
+                else if (isNext)
+                {
+                    _detailActionBtn.interactable = canAfford;
+                    _detailActionBtnBg.color = canAfford ? ColOrange : ColTabInactive;
+                    _detailActionBtnText.text = $"Upgrade to HQ Lv.{reqLv}";
+                }
+                else
+                {
+                    _detailActionBtn.interactable = false;
+                    _detailActionBtnBg.color = ColTabInactive;
+                    _detailActionBtnText.text = unlocked ? "Unlocked" : $"Requires HQ Lv.{reqLv - 1}";
+                }
+            }
+            else
+            {
+                int bay = idx / 2;
+                bool isCleaner = (idx % 2) == 0;
+                int owned = isCleaner ? economy.GetCleanerBots(bay) : economy.GetCollectorDrones(bay);
+                double cost = isCleaner ? economy.GetCleanerBotCost(bay) : economy.GetCollectorDroneCost(bay);
+                bool canAfford = economy.Gold >= cost;
+                string vessel = bayDirector != null ? bayDirector.GetBayVesselName(bay) : $"Bay {bay + 1}";
+
+                _detailBadgeCircle.color = isCleaner ? ColOrange : ColCyan;
+                _detailBadgeText.text = isCleaner ? "BOT" : "DRN";
+                _detailTitleText.text = isCleaner ? $"Tracked Hull Bot (Bay {bay + 1})" : $"Collector Drone (Bay {bay + 1})";
+                _detailSubText.text = $"Active in {vessel}: {owned}";
+                _detailDescText.text = isCleaner
+                    ? "Industrial magnetic tracked robot that clings to the hull and continuously scrubs barnacles loose."
+                    : "Autonomous twin-rotor underwater drone that scoops loose barnacles and beams them for nonstop GPS!";
+                _detailStatBoxText.text = isCleaner
+                    ? $"Deployed: {owned}  →  {owned + 1}\nAuto-scrapes Bay {bay + 1} hull 24/7"
+                    : $"Deployed: {owned}  →  {owned + 1}\nAuto-sells pickups to Bay {bay + 1} Buoy";
+
+                _detailCostRow.SetActive(true);
+                _detailCostText.text = $"{BigNumberFormatter.Format(cost)} G";
+                _detailCostText.color = canAfford ? ColTextDark : ColRedDot;
+
+                _detailActionBtn.interactable = canAfford;
+                _detailActionBtnBg.color = canAfford ? ColOrange : ColTabInactive;
+                _detailActionBtnText.text = isCleaner ? "Deploy Hull Bot" : "Deploy Drone";
+            }
+        }
+
+        private string GetStatDeltaSummary(DiverStatType type, int lv, bool maxed)
+        {
+            if (maxed) return "Maximum upgrade level reached!";
+            return type switch
+            {
+                DiverStatType.ScrapePower => $"Scrape Power:  {1f + lv * 0.40f:F1}x  →  {1f + (lv + 1) * 0.40f:F1}x",
+                DiverStatType.ScrapeRadius => $"Sweep Radius:  {1f + lv * 0.18f:F2}x  →  {1f + (lv + 1) * 0.18f:F2}x",
+                DiverStatType.BagCapacity => $"Bag Capacity:  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.65, lv)))}  →  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.65, lv + 1)))}",
+                DiverStatType.OxygenTank => $"Max Oxygen:  {50 + lv * 18}s  →  {50 + (lv + 1) * 18}s",
+                _ => $"Pickup Magnet:  {1f + lv * 0.22f:F2}x  →  {1f + (lv + 1) * 0.22f:F2}x"
+            };
+        }
+
+        private void ExecuteSelectedAction()
+        {
+            if (economy == null) return;
+            if (_shopTab == 0)
+            {
+                economy.TryBuyStat(_selectedNode);
+            }
+            else if (_shopTab == 1)
+            {
+                if (economy.IsToolUnlocked(_selectedNode)) toolController?.TryEquipTier(_selectedNode);
+                else economy.TryUnlockTool(_selectedNode);
+            }
+            else if (_shopTab == 2)
+            {
+                int reqLv = _selectedNode + 1;
+                if (economy.DockHqLevel >= reqLv && barnacleField != null && barnacleField.GetBayStats(_selectedNode).IsCleared)
+                {
+                    economy.SetShopOpen(false);
+                    bayDirector?.TriggerManualDepartureOfClearedBay();
+                }
+                else if (economy.DockHqLevel + 1 == reqLv)
+                {
+                    economy.TryUpgradeDockHq();
+                }
+            }
+            else
+            {
+                int bay = _selectedNode / 2;
+                bool isCleaner = (_selectedNode % 2) == 0;
+                economy.TryBuyBot(bay, isCleaner);
+            }
+        }
+
+        // =========================================================================
+        // 3. BUILD UGUI CANVAS HIERARCHY
+        // =========================================================================
+        private void BuildCanvasHierarchy()
+        {
+            var canvasGo = new GameObject("HarborUGUI_Canvas");
+            canvasGo.transform.SetParent(transform, false);
+            _canvas = canvasGo.AddComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.sortingOrder = 10;
+
+            var scaler = canvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+            canvasGo.AddComponent<GraphicRaycaster>();
+
+            _gameplayHudRoot = CreateRect("GameplayHUD", canvasGo.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero).gameObject;
+            BuildTopLeftZoneCard(_gameplayHudRoot.transform);
+            BuildTopRightGoldAndUpgrade(_gameplayHudRoot.transform);
+            BuildBottomLeftVitalsAndHotbar(_gameplayHudRoot.transform);
+            BuildCenterElements(_gameplayHudRoot.transform);
+            BuildFloatingPopupPool(_gameplayHudRoot.transform);
+
+            BuildCutsceneOverlay(canvasGo.transform);
+            BuildShopModal(canvasGo.transform);
+        }
+
+        private void BuildTopLeftZoneCard(Transform parent)
+        {
+            var card = CreateCard("ZoneObjectiveCard", parent, new Vector2(0, 1), new Vector2(0, 1), new Vector2(28, -24), new Vector2(338, 108), ColCream, true);
+
+            // Circular Bay # badge
+            var badge = CreateImage("BayBadge", card, _sprites.Circle, ColOrange, new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -16), new Vector2(44, 44));
+            _zoneBadgeNumText = CreateText("Num", badge.transform, "1", 22, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(_zoneBadgeNumText.rectTransform);
+
+            // Vessel Title
+            _zoneTitleText = CreateText("VesselTitle", card, "Coastal Yacht", 20, FontStyle.Bold, ColTextDark, TextAnchor.MiddleLeft);
+            SetRect(_zoneTitleText.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -14), new Vector2(180, 28));
+
+            // Small status tag pill (DRY-DOCK / BAY 2 / CLEAN!)
+            _zoneTagBg = CreateImage("ZoneTag", card, _sprites.Pill, ColOrange, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-14, -17), new Vector2(84, 22));
+            _zoneTagBg.type = Image.Type.Sliced;
+            _zoneTagText = CreateText("TagTxt", _zoneTagBg.transform, "DRY-DOCK", 11, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(_zoneTagText.rectTransform);
+
+            // Rounded progress bar
+            var barTrack = CreateImage("ProgressTrack", card, _sprites.Pill, ColTrack, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -48), new Vector2(252, 14));
+            barTrack.type = Image.Type.Sliced;
+
+            _zoneBarFill = CreateImage("ProgressFill", barTrack.transform, _sprites.Pill, ColTeal, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _zoneBarFill.type = Image.Type.Filled;
+            _zoneBarFill.fillMethod = Image.FillMethod.Horizontal;
+            _zoneBarFill.fillAmount = 0f;
+
+            // Count + Percentage row
+            _zoneCountText = CreateText("CountTxt", card, "0 / 640", 14, FontStyle.Bold, ColTextDark, TextAnchor.MiddleLeft);
+            SetRect(_zoneCountText.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -66), new Vector2(180, 20));
+
+            _zonePctText = CreateText("PctTxt", card, "0%", 14, FontStyle.Bold, ColTeal, TextAnchor.MiddleRight);
+            SetRect(_zonePctText.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-16, -66), new Vector2(70, 20));
+
+            _zoneFooterText = CreateText("FooterTxt", card, "Scrape hull & dock pilings", 12, FontStyle.Normal, ColTextMuted, TextAnchor.MiddleLeft);
+            SetRect(_zoneFooterText.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(16, 6), new Vector2(-32, 18));
+
+            // Compact HQ status pill underneath
+            var hqPill = CreateImage("HqMiniPill", parent, _sprites.Pill, new Color(ColCream.r, ColCream.g, ColCream.b, 0.90f),
+                new Vector2(0, 1), new Vector2(0, 1), new Vector2(28, -140), new Vector2(230, 30));
+            hqPill.type = Image.Type.Sliced;
+            _hqMiniText = CreateText("HqTxt", hqPill.transform, "Harbor HQ Lv.1", 13, FontStyle.Bold, ColTextMuted, TextAnchor.MiddleLeft);
+            SetRect(_hqMiniText.rectTransform, Vector2.zero, Vector2.one, new Vector2(14, 0), new Vector2(-24, 0));
+        }
+
+        private void BuildTopRightGoldAndUpgrade(Transform parent)
+        {
+            // Gold Pill
+            var goldCard = CreateCard("GoldPill", parent, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-28, -24), new Vector2(218, 52), ColCream, true);
+            var coin = CreateImage("CoinIcon", goldCard, _sprites.Circle, ColGold, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(32, 32));
+            var coinG = CreateText("G", coin.transform, "G", 17, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(coinG.rectTransform);
+
+            _goldValueText = CreateText("GoldAmt", goldCard, "0", 24, FontStyle.Bold, ColTextDark, TextAnchor.MiddleRight);
+            SetRect(_goldValueText.rectTransform, Vector2.zero, Vector2.one, new Vector2(52, 0), new Vector2(-68, 0));
+
+            // Passive GPS small pill (shown to the left of Gold Pill when > 0)
+            var gpsPill = CreateImage("GpsPill", parent, _sprites.Pill, ColTeal, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-254, -36), new Vector2(120, 28));
+            gpsPill.type = Image.Type.Sliced;
+            _gpsRowObj = gpsPill.gameObject;
+            _gpsValueText = CreateText("GpsTxt", gpsPill.transform, "+0 /s", 13, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(_gpsValueText.rectTransform);
+            _gpsRowObj.SetActive(false);
+
+            // [Tab] Upgrade dark pill button with pulsing Red Notification Dot (signature Quadrillion Carrots!)
+            var upgPill = CreateImage("UpgradeShortcutPill", parent, _sprites.Pill, ColDarkPill,
+                new Vector2(1, 1), new Vector2(1, 1), new Vector2(-28, -86), new Vector2(178, 40));
+            upgPill.type = Image.Type.Sliced;
+            var upgBtn = upgPill.gameObject.AddComponent<Button>();
+            upgBtn.onClick.AddListener(() => { if (economy != null) economy.SetShopOpen(true); });
+
+            var tabBadge = CreateImage("TabKey", upgPill.transform, _sprites.RoundedCard, ColCream,
+                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, 0), new Vector2(46, 24));
+            tabBadge.type = Image.Type.Sliced;
+            var tabKeyTxt = CreateText("TabTxt", tabBadge.transform, "Tab", 13, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+            Stretch(tabKeyTxt.rectTransform);
+
+            var upgLabel = CreateText("UpgradeLbl", upgPill.transform, "Upgrade", 16, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            SetRect(upgLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(66, 0), new Vector2(-78, 0));
+
+            var dot = CreateImage("RedDot", upgPill.transform, _sprites.Circle, ColRedDot,
+                new Vector2(1, 1), new Vector2(1, 1), new Vector2(4, 4), new Vector2(18, 18));
+            _upgradeRedDot = dot.gameObject;
+            _upgradeRedDot.SetActive(false);
+
+#if UNITY_EDITOR || DEBUG
+            var devPill = CreateImage("DevPill", parent, _sprites.Pill, new Color(0.16f, 0.12f, 0.22f, 0.72f),
+                new Vector2(1, 1), new Vector2(1, 1), new Vector2(-28, -134), new Vector2(198, 26));
+            devPill.type = Image.Type.Sliced;
+            var devTxt = CreateText("DevTxt", devPill.transform, "DEV  F9 Clear · F10 +G", 11, FontStyle.Bold, new Color(0.92f, 0.84f, 1f), TextAnchor.MiddleCenter);
+            Stretch(devTxt.rectTransform);
+#endif
+        }
+
+        private void BuildBottomLeftVitalsAndHotbar(Transform parent)
+        {
+            // Oxygen Pill (stacked above Bag pill, visible when underwater / <100%)
+            var o2Card = CreateCard("OxygenPill", parent, new Vector2(0, 0), new Vector2(0, 0), new Vector2(28, 166), new Vector2(276, 38), ColCream, true);
+            _o2CardObj = o2Card.gameObject;
+            var o2Track = CreateImage("O2Track", o2Card, _sprites.Pill, ColTrack, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(12, -10), new Vector2(-24, 20));
+            o2Track.type = Image.Type.Sliced;
+            _o2Fill = CreateImage("O2Fill", o2Track.transform, _sprites.Pill, ColCyan, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _o2Fill.type = Image.Type.Filled;
+            _o2Fill.fillMethod = Image.FillMethod.Horizontal;
+            _o2ValueText = CreateText("O2Txt", o2Card, "O2  50 / 50s", 13, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+            Stretch(_o2ValueText.rectTransform);
+            _o2CardObj.SetActive(false);
+
+            // Net Bag Pill (stacked neatly above tool hotbar)
+            var bagCard = CreateCard("BagPill", parent, new Vector2(0, 0), new Vector2(0, 0), new Vector2(28, 120), new Vector2(276, 40), ColCream, true);
+            var bagLabel = CreateText("BagLbl", bagCard, "BAG", 12, FontStyle.Bold, ColTextMuted, TextAnchor.MiddleLeft);
+            SetRect(bagLabel.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14, 0), new Vector2(44, 24));
+            var bagTrack = CreateImage("BagTrack", bagCard, _sprites.Pill, ColTrack, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(56, -10), new Vector2(-68, 20));
+            bagTrack.type = Image.Type.Sliced;
+            _bagFill = CreateImage("BagFill", bagTrack.transform, _sprites.Pill, ColOrange, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _bagFill.type = Image.Type.Filled;
+            _bagFill.fillMethod = Image.FillMethod.Horizontal;
+            _bagValueText = CreateText("BagVal", bagTrack.transform, "0 / 45", 13, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+            Stretch(_bagValueText.rectTransform);
+
+            // 4 Square Rounded Tool Hotbar Cards (Warm Orange when active — pure Quadrillion Carrots!)
+            int count = toolController != null ? toolController.TierCount : 4;
+            _toolSlotBgs = new Image[count];
+            _toolSlotBorders = new Image[count];
+            _toolSlotKeyTexts = new Text[count];
+            _toolSlotNameTexts = new Text[count];
+            _toolSlotRects = new RectTransform[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                float x = 28f + i * 88f;
+                var slot = CreateCard($"ToolSlot_{i + 1}", parent, new Vector2(0, 0), new Vector2(0, 0), new Vector2(x, 26), new Vector2(78, 78), ColCream, true);
+                _toolSlotRects[i] = slot;
+                _toolSlotBgs[i] = slot.GetComponent<Image>();
+
+                var border = CreateImage("Border", slot, _sprites.RoundedBorder, ColBorder, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                border.type = Image.Type.Sliced;
+                _toolSlotBorders[i] = border;
+
+                _toolSlotKeyTexts[i] = CreateText("Key", slot, (i + 1).ToString(), 13, FontStyle.Bold, ColTextMuted, TextAnchor.UpperLeft);
+                SetRect(_toolSlotKeyTexts[i].rectTransform, Vector2.zero, Vector2.one, new Vector2(8, 6), new Vector2(-16, -12));
+
+                _toolSlotNameTexts[i] = CreateText("Name", slot, ToolShortTags[i % ToolShortTags.Length], 15, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+                SetRect(_toolSlotNameTexts[i].rectTransform, Vector2.zero, Vector2.one, new Vector2(4, 4), new Vector2(-8, -16));
+            }
+        }
+
+        private void BuildCenterElements(Transform parent)
+        {
+            // Minimal crisp crosshair dot
+            _crosshairDot = CreateImage("CrosshairDot", parent, _sprites.Circle, Color.white,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(6, 6));
+            _crosshairDot.raycastTarget = false;
+
+            // Target barnacle mini HP bar
+            var hpTrack = CreateImage("AimHpTrack", parent, _sprites.Pill, ColDarkPill,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -24), new Vector2(56, 8));
+            hpTrack.type = Image.Type.Sliced;
+            _aimHpObj = hpTrack.gameObject;
+            _aimHpFill = CreateImage("AimHpFill", hpTrack.transform, _sprites.Pill, ColGold, Vector2.zero, Vector2.one, new Vector2(1, 1), new Vector2(-2, -2));
+            _aimHpFill.type = Image.Type.Filled;
+            _aimHpFill.fillMethod = Image.FillMethod.Horizontal;
+            _aimHpObj.SetActive(false);
+
+            // Context Prompt Pill ([E] keycap + clean label)
+            var promptPill = CreateImage("ContextPromptPill", parent, _sprites.Pill, ColDarkPill,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -110), new Vector2(440, 46));
+            promptPill.type = Image.Type.Sliced;
+            _contextPromptObj = promptPill.gameObject;
+            var keyCap = CreateImage("KeyCap", promptPill.transform, _sprites.Circle, ColOrange,
+                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, 0), new Vector2(30, 30));
+            _contextKeyText = CreateText("KeyTxt", keyCap.transform, "E", 16, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(_contextKeyText.rectTransform);
+            _contextLabelText = CreateText("PromptLbl", promptPill.transform, "", 16, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            SetRect(_contextLabelText.rectTransform, Vector2.zero, Vector2.one, new Vector2(50, 0), new Vector2(-64, 0));
+            _contextPromptObj.SetActive(false);
+
+            // Top-Center Notification Banner
+            var banner = CreateCard("BannerCard", parent, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -24), new Vector2(600, 46), ColCream, true);
+            _bannerObj = banner.gameObject;
+            _bannerText = CreateText("BannerTxt", banner, "", 16, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+            SetRect(_bannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(18, 0), new Vector2(-36, 0));
+            _bannerObj.SetActive(false);
+
+            // Hold-R Dock Return Bar
+            var holdCard = CreateCard("HoldReturnCard", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -168), new Vector2(280, 52), ColCream, true);
+            _holdReturnObj = holdCard.gameObject;
+            var holdLbl = CreateText("HoldLbl", holdCard, "Returning to Dock...", 14, FontStyle.Bold, ColTextDark, TextAnchor.UpperCenter);
+            SetRect(holdLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(0, -6), new Vector2(0, -12));
+            var holdTrack = CreateImage("HoldTrack", holdCard, _sprites.Pill, ColTrack, new Vector2(0, 0), new Vector2(1, 0), new Vector2(16, 10), new Vector2(-32, 10));
+            holdTrack.type = Image.Type.Sliced;
+            _holdReturnFill = CreateImage("HoldFill", holdTrack.transform, _sprites.Pill, ColTeal, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _holdReturnFill.type = Image.Type.Filled;
+            _holdReturnFill.fillMethod = Image.FillMethod.Horizontal;
+            _holdReturnObj.SetActive(false);
+
+            // Click-to-Resume Pill
+            var resume = CreateImage("ResumePill", parent, _sprites.Pill, ColDarkPill,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -190), new Vector2(280, 40));
+            resume.type = Image.Type.Sliced;
+            _resumePillObj = resume.gameObject;
+            var resTxt = CreateText("ResTxt", resume.transform, "Click Game View to Resume", 15, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(resTxt.rectTransform);
+            _resumePillObj.SetActive(false);
+
+            // Crouch Pill (bottom-center subtle badge when ducking underneath the dry-docked keel!)
+            var crouch = CreateImage("CrouchPill", parent, _sprites.Pill, ColDarkPill,
+                new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 32), new Vector2(180, 34));
+            crouch.type = Image.Type.Sliced;
+            _crouchPillObj = crouch.gameObject;
+            var crouchTxt = CreateText("CrouchTxt", crouch.transform, "CROUCHING  [C]", 13, FontStyle.Bold, ColOrange, TextAnchor.MiddleCenter);
+            Stretch(crouchTxt.rectTransform);
+            _crouchPillObj.SetActive(false);
+        }
+
+        private void BuildFloatingPopupPool(Transform parent)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var txt = CreateText($"GoldPopup_{i}", parent, "", 28, FontStyle.Bold, ColGold, TextAnchor.MiddleCenter);
+                SetRect(txt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 80), new Vector2(300, 42));
+                var shadow = txt.gameObject.AddComponent<Shadow>();
+                shadow.effectColor = new Color(0.15f, 0.10f, 0.02f, 0.75f);
+                shadow.effectDistance = new Vector2(1.5f, -1.5f);
+                txt.raycastTarget = false;
+                txt.gameObject.SetActive(false);
+                _popupPool.Add(new FloatingPopupSlot { Rect = txt.rectTransform, Label = txt, Active = false });
+            }
+        }
+
+        private void BuildCutsceneOverlay(Transform parent)
+        {
+            var root = CreateRect("CutsceneOverlay", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _cutsceneRoot = root.gameObject;
+
+            var topBar = CreateImage("TopLetterbox", root, null, new Color(0.06f, 0.08f, 0.10f, 0.92f),
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 0), new Vector2(0, 108));
+            topBar.rectTransform.pivot = new Vector2(0.5f, 1f);
+            _cutsceneHeadlineText = CreateText("Headline", topBar.transform, "", 28, FontStyle.Bold, ColGold, TextAnchor.MiddleCenter);
+            Stretch(_cutsceneHeadlineText.rectTransform);
+
+            var botBar = CreateImage("BotLetterbox", root, null, new Color(0.06f, 0.08f, 0.10f, 0.92f),
+                new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 0), new Vector2(0, 108));
+            botBar.rectTransform.pivot = new Vector2(0.5f, 0f);
+            _cutsceneSubText = CreateText("Sub", botBar.transform, "", 18, FontStyle.Bold, ColCream, TextAnchor.MiddleCenter);
+            SetRect(_cutsceneSubText.rectTransform, Vector2.zero, Vector2.one, new Vector2(0, 26), new Vector2(0, -34));
+
+            var skipTxt = CreateText("Skip", botBar.transform, "[Space] Skip Cutscene", 13, FontStyle.Normal, new Color(0.75f, 0.80f, 0.84f), TextAnchor.LowerCenter);
+            SetRect(skipTxt.rectTransform, Vector2.zero, Vector2.one, new Vector2(0, 10), new Vector2(0, -10));
+
+            _cutsceneRoot.SetActive(false);
+        }
+
+        private void BuildShopModal(Transform parent)
+        {
+            // Fullscreen soft dim backdrop
+            var backdrop = CreateImage("ShopBackdrop", parent, null, new Color(0.08f, 0.10f, 0.12f, 0.56f), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _shopRoot = backdrop.gameObject;
+
+            // Centered Modal Container (1020 x 680)
+            var container = CreateRect("ShopContainer", backdrop.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1020, 680));
+
+            // Overlapping Folder Tabs Row at top (Quadrillion Carrots style!)
+            string[] tabLabels = { "Player", "Tools", "Dock HQ", "Robots" };
+            _tabBgs = new Image[4];
+            _tabTexts = new Text[4];
+            _tabRedDots = new GameObject[4];
+
+            var qCap = CreateImage("QKeyCap", container, _sprites.RoundedCard, ColDarkPill, new Vector2(0, 1), new Vector2(0, 1), new Vector2(28, -10), new Vector2(38, 34));
+            qCap.type = Image.Type.Sliced;
+            var qTxt = CreateText("Q", qCap.transform, "Q", 15, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(qTxt.rectTransform);
+
+            for (int t = 0; t < 4; t++)
+            {
+                int tabIndex = t;
+                var tabImg = CreateImage($"FolderTab_{t}", container, _sprites.RoundedCard, t == 0 ? ColCream : ColTabInactive,
+                    new Vector2(0, 1), new Vector2(0, 1), new Vector2(78 + t * 158, 0), new Vector2(148, 56));
+                tabImg.type = Image.Type.Sliced;
+                var tabBtn = tabImg.gameObject.AddComponent<Button>();
+                tabBtn.onClick.AddListener(() => { _shopTab = tabIndex; _selectedNode = 0; });
+
+                var txt = CreateText("TabLbl", tabImg.transform, tabLabels[t], 17, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+                SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(0, 6), new Vector2(0, -8));
+
+                var dot = CreateImage("Dot", tabImg.transform, _sprites.Circle, ColRedDot, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-8, -8), new Vector2(14, 14));
+                dot.gameObject.SetActive(false);
+
+                _tabBgs[t] = tabImg;
+                _tabTexts[t] = txt;
+                _tabRedDots[t] = dot.gameObject;
+            }
+
+            var eCap = CreateImage("EKeyCap", container, _sprites.RoundedCard, ColDarkPill, new Vector2(0, 1), new Vector2(0, 1), new Vector2(78 + 4 * 158 + 4, -10), new Vector2(38, 34));
+            eCap.type = Image.Type.Sliced;
+            var eTxt = CreateText("E", eCap.transform, "E", 15, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(eTxt.rectTransform);
+
+            // Main Parchment Panel Body (below tabs)
+            var mainCard = CreateCard("ShopMainCard", container, new Vector2(0, 0), new Vector2(1, 1), new Vector2(0, 0), new Vector2(0, -48), ColCream, true);
+            mainCard.anchorMin = Vector2.zero;
+            mainCard.anchorMax = Vector2.one;
+            mainCard.offsetMin = new Vector2(0, 0);
+            mainCard.offsetMax = new Vector2(0, -44);
+
+            // Header strip inside main card
+            _shopHeaderTitle = CreateText("ShopTitle", mainCard, "Player Upgrades", 26, FontStyle.Bold, ColTextDark, TextAnchor.MiddleLeft);
+            SetRect(_shopHeaderTitle.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -20), new Vector2(400, 38));
+
+            // Header Gold Pill
+            var hGold = CreateImage("HeaderGold", mainCard, _sprites.Pill, ColParchment, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-94, -22), new Vector2(190, 40));
+            hGold.type = Image.Type.Sliced;
+            var hCoin = CreateImage("Coin", hGold.transform, _sprites.Circle, ColGold, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, 0), new Vector2(26, 26));
+            var hCoinG = CreateText("G", hCoin.transform, "G", 14, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(hCoinG.rectTransform);
+            _shopGoldText = CreateText("Gold", hGold.transform, "0", 20, FontStyle.Bold, ColTextDark, TextAnchor.MiddleRight);
+            SetRect(_shopGoldText.rectTransform, Vector2.zero, Vector2.one, new Vector2(44, 0), new Vector2(-58, 0));
+
+            // Circular Close X button
+            var closeImg = CreateImage("CloseBtn", mainCard, _sprites.Circle, ColParchment, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-28, -22), new Vector2(40, 40));
+            var closeBtn = closeImg.gameObject.AddComponent<Button>();
+            closeBtn.onClick.AddListener(() => economy?.SetShopOpen(false));
+            var closeTxt = CreateText("X", closeImg.transform, "X", 18, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+            Stretch(closeTxt.rectTransform);
+
+            // Left Circular Node Grid Area (up to 8 circular upgrade nodes)
+            var gridBg = CreateImage("NodeGridInset", mainCard, _sprites.RoundedCard, ColParchment,
+                new Vector2(0, 0), new Vector2(0, 1), new Vector2(28, 52), new Vector2(582, -130));
+            gridBg.type = Image.Type.Sliced;
+            gridBg.rectTransform.offsetMin = new Vector2(28, 54);
+            gridBg.rectTransform.offsetMax = new Vector2(610, -76);
+
+            _nodeWidgets = new NodeWidget[10];
+            for (int i = 0; i < 10; i++)
+            {
+                int col = i % 3;
+                int row = i / 3;
+                float x = 40f + col * 182f;
+                float y = -24f - row * 156f;
+                _nodeWidgets[i] = BuildCircularNodeWidget(gridBg.transform, i, new Vector2(x, y));
+            }
+
+            // Right Details Inspector Card (Quadrillion Carrots signature inspector!)
+            var inspector = CreateImage("DetailsInspector", mainCard, _sprites.RoundedCard, ColParchment,
+                new Vector2(1, 0), new Vector2(1, 1), Vector2.zero, Vector2.zero);
+            inspector.type = Image.Type.Sliced;
+            inspector.rectTransform.offsetMin = new Vector2(-390, 54);
+            inspector.rectTransform.offsetMax = new Vector2(-28, -76);
+
+            _detailBadgeCircle = CreateImage("DetailBadge", inspector.transform, _sprites.Circle, ColTeal,
+                new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -24), new Vector2(80, 80));
+            _detailBadgeText = CreateText("BadgeTxt", _detailBadgeCircle.transform, "PWR", 24, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(_detailBadgeText.rectTransform);
+
+            _detailTitleText = CreateText("DetailTitle", inspector.transform, "Grip & Power", 23, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+            _detailTitleText.rectTransform.anchorMin = new Vector2(0, 1);
+            _detailTitleText.rectTransform.anchorMax = new Vector2(1, 1);
+            _detailTitleText.rectTransform.offsetMin = new Vector2(16, -142);
+            _detailTitleText.rectTransform.offsetMax = new Vector2(-16, -110);
+
+            _detailSubText = CreateText("DetailSub", inspector.transform, "Level 0 / 20", 14, FontStyle.Bold, ColOrange, TextAnchor.MiddleCenter);
+            _detailSubText.rectTransform.anchorMin = new Vector2(0, 1);
+            _detailSubText.rectTransform.anchorMax = new Vector2(1, 1);
+            _detailSubText.rectTransform.offsetMin = new Vector2(16, -166);
+            _detailSubText.rectTransform.offsetMax = new Vector2(-16, -144);
+
+            _detailDescText = CreateText("DetailDesc", inspector.transform, "", 15, FontStyle.Normal, ColTextMuted, TextAnchor.UpperCenter);
+            _detailDescText.rectTransform.anchorMin = new Vector2(0, 1);
+            _detailDescText.rectTransform.anchorMax = new Vector2(1, 1);
+            _detailDescText.rectTransform.offsetMin = new Vector2(22, -238);
+            _detailDescText.rectTransform.offsetMax = new Vector2(-22, -172);
+
+            // Stat comparison box
+            var statBox = CreateImage("StatBox", inspector.transform, _sprites.RoundedCard, ColCream,
+                new Vector2(0, 1), new Vector2(1, 1), Vector2.zero, Vector2.zero);
+            statBox.type = Image.Type.Sliced;
+            statBox.rectTransform.offsetMin = new Vector2(20, -326);
+            statBox.rectTransform.offsetMax = new Vector2(-20, -248);
+            _detailStatBoxText = CreateText("StatTxt", statBox.transform, "", 15, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+            SetRect(_detailStatBoxText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12, 6), new Vector2(-24, -12));
+
+            // Cost Pill Row
+            var costRow = CreateImage("CostRow", inspector.transform, _sprites.Pill, ColCream,
+                new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 92), new Vector2(210, 40));
+            costRow.type = Image.Type.Sliced;
+            _detailCostRow = costRow.gameObject;
+            var cCoin = CreateImage("CostCoin", costRow.transform, _sprites.Circle, ColGold,
+                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(24, 24));
+            var cCoinG = CreateText("G", cCoin.transform, "G", 13, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(cCoinG.rectTransform);
+            _detailCostText = CreateText("CostVal", costRow.transform, "35 G", 19, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+            SetRect(_detailCostText.rectTransform, Vector2.zero, Vector2.one, new Vector2(36, 0), new Vector2(-44, 0));
+
+            // Big Purchase / Equip Action Button
+            _detailActionBtnBg = CreateImage("ActionBtn", inspector.transform, _sprites.Pill, ColOrange,
+                new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 22), new Vector2(280, 54));
+            _detailActionBtnBg.type = Image.Type.Sliced;
+            _detailActionBtn = _detailActionBtnBg.gameObject.AddComponent<Button>();
+            _detailActionBtn.onClick.AddListener(ExecuteSelectedAction);
+            _detailActionBtnText = CreateText("BtnTxt", _detailActionBtnBg.transform, "Purchase", 19, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(_detailActionBtnText.rectTransform);
+
+            // Bottom subtle hotkey hint footer
+            var footer = CreateText("ShopFooter", mainCard, "[Q / E] Switch Tab   ·   [Click] Select   ·   [Space] Purchase   ·   [Tab / Esc] Back",
+                13, FontStyle.Bold, ColTextMuted, TextAnchor.MiddleCenter);
+            SetRect(footer.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 14), new Vector2(0, 26));
+
+            _shopRoot.SetActive(false);
+        }
+
+        private NodeWidget BuildCircularNodeWidget(Transform parent, int idx, Vector2 pos)
+        {
+            var root = CreateRect($"UpgradeNode_{idx}", parent, new Vector2(0, 1), new Vector2(0, 1), pos, new Vector2(138, 142));
+
+            // Selection Orange Halo Ring
+            var selRing = CreateImage("SelectionHalo", root, _sprites.Circle, ColOrange, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -2), new Vector2(104, 104));
+
+            // Track ring behind radial fill
+            CreateImage("TrackRing", root, _sprites.ProgressRing, ColTrack, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -6), new Vector2(96, 96));
+
+            // Radial 360 Progress Ring (signature Quadrillion Carrots circular level indicator!)
+            var progRing = CreateImage("ProgressRing", root, _sprites.ProgressRing, ColTeal, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -6), new Vector2(96, 96));
+            progRing.type = Image.Type.Filled;
+            progRing.fillMethod = Image.FillMethod.Radial360;
+            progRing.fillOrigin = (int)Image.Origin360.Top;
+            progRing.fillClockwise = true;
+            progRing.fillAmount = 0f;
+
+            // Inner cream circle button
+            var inner = CreateImage("InnerCircle", root, _sprites.Circle, ColCream, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -17), new Vector2(74, 74));
+            var btn = root.gameObject.AddComponent<Button>();
+            btn.targetGraphic = inner;
+            btn.onClick.AddListener(() =>
+            {
+                if (_selectedNode == idx) ExecuteSelectedAction();
+                else _selectedNode = idx;
+            });
+
+            var centerTag = CreateText("Tag", inner.transform, "PWR", 20, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
+            Stretch(centerTag.rectTransform);
+
+            // Bottom fraction pill (e.g., "2/12" or "MAX")
+            var pill = CreateImage("CountPill", root, _sprites.Pill, ColDarkPill, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -86), new Vector2(68, 22));
+            pill.type = Image.Type.Sliced;
+            var pillTxt = CreateText("PillTxt", pill.transform, "0/12", 11, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(pillTxt.rectTransform);
+
+            // Label underneath
+            var lbl = CreateText("Label", root, "Upgrade", 13, FontStyle.Bold, ColTextDark, TextAnchor.UpperCenter);
+            SetRect(lbl.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 0), new Vector2(0, 30));
+
+            // Red affordable notification dot on top-right
+            var dot = CreateImage("RedDot", root, _sprites.Circle, ColRedDot, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-18, -8), new Vector2(16, 16));
+            dot.gameObject.SetActive(false);
+
+            return new NodeWidget
+            {
+                Root = root.gameObject,
+                Button = btn,
+                SelectionRing = selRing,
+                ProgressRing = progRing,
+                InnerCircle = inner,
+                CenterTag = centerTag,
+                BottomPillText = pillTxt,
+                LabelText = lbl,
+                RedDot = dot.gameObject
+            };
+        }
+
+        // =========================================================================
+        // 4. UGUI FACTORY HELPERS
+        // =========================================================================
+        private RectTransform CreateCard(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 pos, Vector2 size, Color fill, bool withShadow)
+        {
+            var rt = CreateRect(name, parent, anchorMin, anchorMax, pos, size);
+            if (withShadow)
+            {
+                var sh = CreateImage("Shadow", rt, _sprites.SoftShadow, ColShadow, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                sh.rectTransform.offsetMin = new Vector2(-7f, -11f);
+                sh.rectTransform.offsetMax = new Vector2(7f, 3f);
+                sh.type = Image.Type.Sliced;
+                sh.raycastTarget = false;
+            }
+            var img = rt.gameObject.AddComponent<Image>();
+            img.sprite = _sprites.RoundedCard;
+            img.type = Image.Type.Sliced;
+            img.color = fill;
+
+            var border = CreateImage("CardBorder", rt, _sprites.RoundedBorder, ColBorder, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            border.type = Image.Type.Sliced;
+            border.raycastTarget = false;
+            return rt;
+        }
+
+        private RectTransform CreateRect(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 pos, Vector2 size)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            SetRect(rt, anchorMin, anchorMax, pos, size);
+            return rt;
+        }
+
+        private Image CreateImage(string name, Transform parent, Sprite sprite, Color color, Vector2 anchorMin, Vector2 anchorMax, Vector2 pos, Vector2 size)
+        {
+            var rt = CreateRect(name, parent, anchorMin, anchorMax, pos, size);
+            var img = rt.gameObject.AddComponent<Image>();
+            img.sprite = sprite;
+            img.color = color;
+            return img;
+        }
+
+        private Text CreateText(string name, Transform parent, string content, int fontSize, FontStyle style, Color color, TextAnchor align)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var txt = go.AddComponent<Text>();
+            txt.font = _font;
+            txt.text = content;
+            txt.fontSize = fontSize;
+            txt.fontStyle = style;
+            txt.color = color;
+            txt.alignment = align;
+            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            txt.verticalOverflow = VerticalWrapMode.Overflow;
+            txt.raycastTarget = false;
+            return txt;
+        }
+
+        private static void SetRect(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax, Vector2 pos, Vector2 size)
+        {
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            if (anchorMin == anchorMax)
+            {
+                rt.pivot = anchorMin;
+                rt.anchoredPosition = pos;
+                rt.sizeDelta = size;
+            }
+            else
+            {
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.offsetMin = pos;
+                rt.offsetMax = pos + size;
+            }
+        }
+
+        private static void Stretch(RectTransform rt)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+    }
+}
