@@ -271,7 +271,7 @@ namespace Barnacle.Editor
 
             var bayConfigs = new[]
             {
-                // ZONE 1: Boatyard Slipway — Coastal Yacht (2,400 tough barnacles — gritty 10h opening!)
+                // ZONE 1: Boatyard Slipway — Coastal Yacht (2,600 single-layer barnacles — gritty manual start!)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 1 (Boatyard Slipway)",
@@ -284,10 +284,11 @@ namespace Barnacle.Editor
                     HullHalfWidth = 2.35f,
                     HullDepth = 2.50f,
                     HullHalfLength = 7.0f,
-                    VisualBarnacleCount = 2500,
+                    VisualBarnacleCount = 2600,
+                    CrustLayers = 1,
                     CountWeightPerBarnacle = 1,
                     GoldPerBarnacle = 1,
-                    BarnacleHp = 5.5f,
+                    BarnacleHp = 4.6f,
                     ScaleMin = 0.22f,
                     ScaleMax = 0.34f,
                     ClearBonusGold = 450,
@@ -295,7 +296,7 @@ namespace Barnacle.Editor
                     LockedBuoyBarrier = null,
                     BaySellHopper = z1Sell
                 },
-                // ZONE 2: Twin Trawler Yard (18,000 weighted barnacles)
+                // ZONE 2: Twin Trawler Yard (5,200 patches x 2 crust layers = 10,400 fast pops!)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 2 (Twin Trawler Yard)",
@@ -308,10 +309,11 @@ namespace Barnacle.Editor
                     HullHalfWidth = 2.95f,
                     HullDepth = 2.85f,
                     HullHalfLength = 8.4f,
-                    VisualBarnacleCount = 3400,
-                    CountWeightPerBarnacle = 5,
+                    VisualBarnacleCount = 5200,
+                    CrustLayers = 2,
+                    CountWeightPerBarnacle = 1,
                     GoldPerBarnacle = 3,
-                    BarnacleHp = 22.0f,
+                    BarnacleHp = 4.5f,
                     ScaleMin = 0.25f,
                     ScaleMax = 0.38f,
                     ClearBonusGold = 4500,
@@ -320,23 +322,24 @@ namespace Barnacle.Editor
                     BaySellHopper = z2Sell,
                     ExtraVesselOffsets = new[] { new Vector3(22.0f, 0f, 0f) }
                 },
-                // ZONE 3: Freighter Dry-Dock + Modeled Scaffolding (85,000 weighted barnacles)
+                // ZONE 3: Freighter Dry-Dock (9,500 patches x 18 layers = 171,000 1-hit pops!)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 3 (Freighter Dry-Dock)",
                     VesselName = "Cargo Freighter",
                     VisualKind = VesselVisualKind.PrefabWithUnderwaterHull,
                     ShipPrefab = cargoPrefab,
-                    PrefabScale = 0.78f,
-                    PrefabYOffset = 0.50f,
-                    DockedPosition = new Vector3(5.0f, 6.95f, 136.0f),
-                    HullHalfWidth = 5.05f,
-                    HullDepth = 4.60f,
-                    HullHalfLength = 16.5f,
-                    VisualBarnacleCount = 4600,
-                    CountWeightPerBarnacle = 20,
-                    GoldPerBarnacle = 14,
-                    BarnacleHp = 1000.0f,
+                    PrefabScale = 0.86f,
+                    PrefabYOffset = 0.55f,
+                    DockedPosition = new Vector3(5.0f, 7.20f, 136.0f),
+                    HullHalfWidth = 5.55f,
+                    HullDepth = 5.00f,
+                    HullHalfLength = 18.2f,
+                    VisualBarnacleCount = 9500,
+                    CrustLayers = 18,
+                    CountWeightPerBarnacle = 1,
+                    GoldPerBarnacle = 12,
+                    BarnacleHp = 10.0f,
                     ScaleMin = 0.32f,
                     ScaleMax = 0.48f,
                     ClearBonusGold = 55000,
@@ -344,23 +347,24 @@ namespace Barnacle.Editor
                     LockedBuoyBarrier = hooks.Gate2,
                     BaySellHopper = z3Sell
                 },
-                // ZONE 4: Mega Cargo Terminal (240,000 weighted barnacles)
+                // ZONE 4: Mega Cargo Terminal — HUGE Super Container Ship (14,500 patches x 24 layers = 348,000 1-hit pops!)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 4 (Mega Cargo Terminal)",
                     VesselName = "Super Container Ship",
                     VisualKind = VesselVisualKind.PrefabWithUnderwaterHull,
                     ShipPrefab = cargoPrefab,
-                    PrefabScale = 1.08f,
-                    PrefabYOffset = 0.65f,
-                    DockedPosition = new Vector3(5.0f, 8.20f, 212.0f),
-                    HullHalfWidth = 7.0f,
-                    HullDepth = 5.85f,
-                    HullHalfLength = 23.0f,
-                    VisualBarnacleCount = 5400,
-                    CountWeightPerBarnacle = 50,
-                    GoldPerBarnacle = 60,
-                    BarnacleHp = 35000.0f,
+                    PrefabScale = 1.25f,
+                    PrefabYOffset = 0.72f,
+                    DockedPosition = new Vector3(5.0f, 9.10f, 212.0f),
+                    HullHalfWidth = 8.1f,
+                    HullDepth = 6.75f,
+                    HullHalfLength = 26.5f,
+                    VisualBarnacleCount = 14500,
+                    CrustLayers = 24,
+                    CountWeightPerBarnacle = 1,
+                    GoldPerBarnacle = 50,
+                    BarnacleHp = 22.0f,
                     ScaleMin = 0.36f,
                     ScaleMax = 0.54f,
                     ClearBonusGold = 450000,
@@ -368,49 +372,51 @@ namespace Barnacle.Editor
                     LockedBuoyBarrier = hooks.Gate3,
                     BaySellHopper = z4Sell
                 },
-                // ZONE 5: REAL MODELED 3D WHALE SANCTUARY (Whale_LowPoly.prefab — 420,000 weighted barnacles!)
+                // ZONE 5: COLOSSAL 45-METER MODELED WHALE SANCTUARY (18,500 patches x 24 layers = 444,000 1-hit pops!)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 5 (Whale Sanctuary)",
-                    VesselName = "Ancient Ocean Whale",
+                    VesselName = "Colossal Ancient Whale",
                     VisualKind = VesselVisualKind.ModeledWhale,
                     ShipPrefab = whalePrefab,
-                    PrefabScale = 1.65f,
+                    PrefabScale = 2.05f,
                     PrefabYOffset = 0f,
-                    DockedPosition = new Vector3(5.0f, 6.20f, 290.0f),
-                    HullHalfWidth = 8.0f,
-                    HullDepth = 5.0f,
-                    HullHalfLength = 18.0f,
-                    VisualBarnacleCount = 6000,
-                    CountWeightPerBarnacle = 90,
-                    GoldPerBarnacle = 280,
-                    BarnacleHp = 210000.0f,
-                    ScaleMin = 0.32f,
-                    ScaleMax = 0.52f,
+                    DockedPosition = new Vector3(5.0f, 7.20f, 292.0f),
+                    HullHalfWidth = 10.5f,
+                    HullDepth = 7.0f,
+                    HullHalfLength = 23.0f,
+                    VisualBarnacleCount = 18500,
+                    CrustLayers = 24,
+                    CountWeightPerBarnacle = 1,
+                    GoldPerBarnacle = 220,
+                    BarnacleHp = 45.0f,
+                    ScaleMin = 0.34f,
+                    ScaleMax = 0.54f,
                     ClearBonusGold = 3200000,
                     FoghornPitch = 0.52f,
                     LockedBuoyBarrier = hooks.Gate4,
                     BaySellHopper = z5Sell
                 },
-                // ZONE 6 (GRAND FINALE!!): REAL 27,542-TRI MODELED CRUISE LINER + 4-STORY MODELED SCAFFOLDING (650,000 barnacles!)
+                // ZONE 6 (GRAND FINALE!!): GIGANTIC 114-METER ROYAL CRUISE LINER + 5-STORY SCAFFOLDING (26,000 patches x 28 layers = 728,000 1-hit pops!)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 6 (Grand Cruise Terminal)",
                     VesselName = "Royal Mega Cruise Liner",
                     VisualKind = VesselVisualKind.MegaCruiseLiner,
                     ShipPrefab = cruisePrefab,
-                    PrefabScale = 0.44f,
-                    PrefabYOffset = -2.2f,
-                    DockedPosition = new Vector3(5.0f, 11.40f, 395.0f),
-                    HullHalfWidth = 6.2f,
-                    HullDepth = 9.0f,
-                    HullHalfLength = 36.0f,
-                    VisualBarnacleCount = 7200,
-                    CountWeightPerBarnacle = 135,
-                    GoldPerBarnacle = 1400,
-                    BarnacleHp = 1200000.0f,
-                    ScaleMin = 0.42f,
-                    ScaleMax = 0.66f,
+                    PrefabScale = 0.62f,
+                    PrefabYOffset = -2.8f,
+                    DockedPosition = new Vector3(5.0f, 13.80f, 412.0f),
+                    HullHalfWidth = 8.6f,
+                    HullDepth = 11.4f,
+                    HullHalfLength = 50.0f,
+                    VisualBarnacleCount = 26000,
+                    CrustLayers = 28,
+                    CountWeightPerBarnacle = 1,
+                    GoldPerBarnacle = 1000,
+                    BarnacleHp = 90.0f,
+                    ScaleMin = 0.44f,
+                    ScaleMax = 0.68f,
                     ClearBonusGold = 25000000,
                     FoghornPitch = 0.44f,
                     LockedBuoyBarrier = hooks.Gate5,

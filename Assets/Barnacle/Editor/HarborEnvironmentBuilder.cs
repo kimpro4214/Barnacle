@@ -80,7 +80,7 @@ namespace Barnacle.Editor
 
             const int hmRes = 257;
             const float sizeX = 640f;
-            const float sizeZ = 640f;
+            const float sizeZ = 720f;
             const float maxHeight = 64f;
             Vector3 origin = new Vector3(-260f, -12f, -100f); // Shipyard plateau Y=1.05 -> normH = (13.05 / 64)
 
@@ -113,7 +113,7 @@ namespace Barnacle.Editor
 
                     float dzYard = 0f;
                     if (wz < -28f) dzYard = -28f - wz;
-                    else if (wz > 455f) dzYard = wz - 455f;
+                    else if (wz > 495f) dzYard = wz - 495f;
 
                     float distFromYard = Mathf.Sqrt(dxYard * dxYard + dzYard * dzYard);
 
@@ -329,7 +329,7 @@ namespace Barnacle.Editor
             BuildMinimalKeelSupports(z3.transform, "Z3_Keel", new Vector3(5.0f, 1.05f, 136.0f), length: 28f, blockWidth: 3.0f, clearanceY: 1.25f, p.TimberDark);
 
             // Real Modeled Scaffolding Towers (Assets/HEXXX/.../Scaffolding.prefab!) + Solid Walkable Deck Planes & Ramps!
-            BuildModeledScaffoldingRing(z3.transform, "Z3_ModeledScaffolding", new Vector3(5.0f, 1.05f, 136.0f), innerHalfW: 6.2f, innerHalfL: 18.5f, floors: 2, p, jumpPads);
+            BuildModeledScaffoldingRing(z3.transform, "Z3_ModeledScaffolding", new Vector3(5.0f, 1.05f, 136.0f), innerHalfW: 6.8f, innerHalfL: 20.0f, floors: 2, p, jumpPads);
 
             SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/Buildings/SM_Buildings_Warehouse_01.prefab", z3.transform, "Z3Warehouse", new Vector3(-28f, 1.05f, 136f), Quaternion.Euler(0, 90f, 0), Vector3.one * 1.05f, true);
             SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/IndustrialProps/SM_IndustrialProps_TowerCrane_01.prefab", z3.transform, "Z3TowerCrane", new Vector3(34f, 1.05f, 148f), Quaternion.Euler(0, -135f, 0), Vector3.one * 0.95f, true);
@@ -340,8 +340,8 @@ namespace Barnacle.Editor
             var z4 = new GameObject("Zone4_MegaCargoTerminal");
             z4.transform.SetParent(dockRoot, false);
 
-            BuildMinimalKeelSupports(z4.transform, "Z4_Keel", new Vector3(5.0f, 1.05f, 212.0f), length: 38f, blockWidth: 3.8f, clearanceY: 1.30f, p.TimberDark);
-            BuildModeledScaffoldingRing(z4.transform, "Z4_ModeledScaffolding", new Vector3(5.0f, 1.05f, 212.0f), innerHalfW: 8.2f, innerHalfL: 24.5f, floors: 2, p, jumpPads);
+            BuildMinimalKeelSupports(z4.transform, "Z4_Keel", new Vector3(5.0f, 1.05f, 212.0f), length: 44f, blockWidth: 4.4f, clearanceY: 1.35f, p.TimberDark);
+            BuildModeledScaffoldingRing(z4.transform, "Z4_ModeledScaffolding", new Vector3(5.0f, 1.05f, 212.0f), innerHalfW: 9.4f, innerHalfL: 28.0f, floors: 3, p, jumpPads);
 
             SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/Buildings/SM_Buildings_Port_02.prefab", z4.transform, "Z4PortBuilding", new Vector3(-30f, 1.05f, 210f), Quaternion.Euler(0, 90f, 0), Vector3.one * 1.15f, true);
             SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/IndustrialProps/SM_IndustrialProps_ShippingContainer_01.prefab", z4.transform, "Z4Cont_1", new Vector3(34f, 1.05f, 198f), Quaternion.Euler(0, 0f, 0), Vector3.one * 1.1f, true);
@@ -354,8 +354,8 @@ namespace Barnacle.Editor
             var z5 = new GameObject("Zone5_WhaleRescueSanctuary");
             z5.transform.SetParent(dockRoot, false);
 
-            // Real Modeled Scaffolding flanking the colossal 35-meter Modeled Whale with wide viewing corridor!
-            BuildModeledScaffoldingRing(z5.transform, "Z5_WhaleCareScaffolding", new Vector3(5.0f, 1.05f, 290.0f), innerHalfW: 13.0f, innerHalfL: 21.5f, floors: 2, p, jumpPads, openSouthEnd: true);
+            // Real Modeled Scaffolding flanking the colossal 45-meter Modeled Whale with wide viewing corridor!
+            BuildModeledScaffoldingRing(z5.transform, "Z5_WhaleCareScaffolding", new Vector3(5.0f, 1.05f, 292.0f), innerHalfW: 15.2f, innerHalfL: 25.0f, floors: 3, p, jumpPads, openSouthEnd: true);
 
             SpawnPrefab("Assets/RPGPP_LT/Prefabs/Nature/Rocks/rpgpp_lt_rock_01.prefab", z5.transform, "WhaleCoveRock_1", new Vector3(-30f, 1.05f, 278f), Quaternion.Euler(0, 25f, 0), Vector3.one * 4.5f, true);
             SpawnPrefab("Assets/RPGPP_LT/Prefabs/Nature/Rocks/rpgpp_lt_rock_01.prefab", z5.transform, "WhaleCoveRock_2", new Vector3(36f, 1.05f, 304f), Quaternion.Euler(0, -40f, 0), Vector3.one * 4.2f, true);
@@ -367,16 +367,16 @@ namespace Barnacle.Editor
             var z6 = new GameObject("Zone6_GrandCruiseLinerTerminal");
             z6.transform.SetParent(dockRoot, false);
 
-            // Giant solid keel supports under the 81-meter Real Modeled 27,542-Tri Cruise Liner!
-            BuildMinimalKeelSupports(z6.transform, "Z6_CruiseKeel", new Vector3(5.0f, 1.05f, 395.0f), length: 68f, blockWidth: 4.5f, clearanceY: 1.35f, p.TimberDark);
+            // Giant solid keel supports under the COLOSSAL 114-meter Real Modeled 27,542-Tri Cruise Liner!
+            BuildMinimalKeelSupports(z6.transform, "Z6_CruiseKeel", new Vector3(5.0f, 1.05f, 412.0f), length: 92f, blockWidth: 5.5f, clearanceY: 1.45f, p.TimberDark);
 
-            // 4 FULL FLOORS OF REAL MODELED SCAFFOLDING + WALKABLE RAMPS & JUMP PADS!
-            BuildModeledScaffoldingRing(z6.transform, "Z6_Cruise4DeckScaffolding", new Vector3(5.0f, 1.05f, 395.0f), innerHalfW: 8.8f, innerHalfL: 38.5f, floors: 3, p, jumpPads, openSouthEnd: true);
+            // 5 FULL FLOORS OF REAL MODELED SCAFFOLDING + WALKABLE RAMPS & JUMP PADS!
+            BuildModeledScaffoldingRing(z6.transform, "Z6_Cruise5DeckScaffolding", new Vector3(5.0f, 1.05f, 412.0f), innerHalfW: 11.2f, innerHalfL: 52.5f, floors: 4, p, jumpPads, openSouthEnd: true);
 
             // Real Modeled Grand Port Terminal Buildings & Twin Tower Cranes!
-            SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/Buildings/SM_Buildings_Port_04.prefab", z6.transform, "Z6GrandPortTerminal", new Vector3(-32f, 1.05f, 395f), Quaternion.Euler(0, 90f, 0), Vector3.one * 1.35f, true);
-            SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/IndustrialProps/SM_IndustrialProps_TowerCrane_01.prefab", z6.transform, "Z6GrandCrane_1", new Vector3(36f, 1.05f, 368f), Quaternion.Euler(0, -135f, 0), Vector3.one * 1.25f, true);
-            SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/IndustrialProps/SM_IndustrialProps_TowerCrane_01.prefab", z6.transform, "Z6GrandCrane_2", new Vector3(36f, 1.05f, 424f), Quaternion.Euler(0, -45f, 0), Vector3.one * 1.25f, true);
+            SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/Buildings/SM_Buildings_Port_04.prefab", z6.transform, "Z6GrandPortTerminal", new Vector3(-34f, 1.05f, 412f), Quaternion.Euler(0, 90f, 0), Vector3.one * 1.45f, true);
+            SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/IndustrialProps/SM_IndustrialProps_TowerCrane_01.prefab", z6.transform, "Z6GrandCrane_1", new Vector3(38f, 1.05f, 378f), Quaternion.Euler(0, -135f, 0), Vector3.one * 1.35f, true);
+            SpawnPrefab("Assets/JC_LP_MegaCity/Prefabs/IndustrialProps/SM_IndustrialProps_TowerCrane_01.prefab", z6.transform, "Z6GrandCrane_2", new Vector3(38f, 1.05f, 448f), Quaternion.Euler(0, -45f, 0), Vector3.one * 1.35f, true);
         }
 
         // =========================================================================
