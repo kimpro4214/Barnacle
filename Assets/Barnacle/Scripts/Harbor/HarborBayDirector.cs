@@ -85,6 +85,11 @@ namespace Barnacle.Harbor
         [SerializeField] private HarborPlayerController playerController;
         [SerializeField] private HarborVitalsAndBag vitalsAndBag;
 
+        private EastHarbor _east;
+        public bool CanSellEast => _east != null && _east.CanSell;
+        public string WorkSite => _east?.Label;
+        public int WorkSiteRemaining => _east?.LocalRemaining ?? -1;
+
         private GameObject[] _activeVessels;
         private MeshFilter[] _vesselMeshFilters;
         private SkinnedMeshRenderer[] _vesselSkinnedRenderers;
@@ -164,17 +169,19 @@ namespace Barnacle.Harbor
                 PopulateZoneBarnacles(i);
             }
 
+            _east = new EastHarbor(transform, bays, _activeVessels, _vesselMeshFilters, barnacleField);
             UpdateBuoyBarriers();
             if (economy != null) economy.OnZoneClearedAndNextUnlocked += HandleZoneUnlocked;
 
             if (vitalsAndBag != null)
             {
-                vitalsAndBag.ShowBanner("Dry-Dock Shipyard Ready!  LMB Scrape · [Ctrl/C] Crouch · [E] Sell Bin · [Tab] Shop", 5.5f);
+                vitalsAndBag.ShowBanner("LMB Scrape · RMB Gather · [Ctrl/C] Crouch · [E] Sell · [Tab] Workshop", 5.5f);
             }
         }
 
         private void OnDestroy()
         {
+            _east?.Dispose();
             if (economy != null) economy.OnZoneClearedAndNextUnlocked -= HandleZoneUnlocked;
         }
 
@@ -329,7 +336,17 @@ namespace Barnacle.Harbor
                     best = i;
                 }
             }
-            FocusedBayIndex = best;
+            FocusedBayIndex = _east.Update(pPos, maxUnlocked, best, economy);
+            if (Keyboard.current?.fKey.wasPressedThisFrame == true && economy != null &&
+                !economy.IsShopOpen && Cursor.lockState == CursorLockMode.Locked)
+            {
+                int zone = maxUnlocked;
+                if (!_east.MoveToWork(zone, playerController))
+                {
+                    var bin = bays[zone].BaySellHopper;
+                    if (bin != null) playerController.TeleportTo(bin.transform.position + new Vector3(2, 1.1f, 0), 0);
+                }
+            }
         }
 
         private void CheckNewlyClearedBays()
@@ -408,7 +425,7 @@ namespace Barnacle.Harbor
             if (cutsceneLookTarget != null) cutsceneLookTarget.position = cfg.DockedPosition + Vector3.up * 2.2f;
 
             CutsceneHeadline = $"ZONE {bayIndex + 1} GATE OPENED — {cfg.BayName.ToUpper()}!";
-            CutsceneSubtitle = $"{cfg.VesselName} ({BigNumberFormatter.Format(cfg.VisualBarnacleCount * cfg.CountWeightPerBarnacle)} Barnacles) · Permanent Mastery Buff Unlocked!";
+            CutsceneSubtitle = $"{cfg.VesselName} ({BigNumberFormatter.Format(HarborWorkload.Current.districts[bayIndex].Total)} Barnacles) · Permanent Mastery Buff Unlocked!";
 
             if (pickupSystem != null) pickupSystem.PlayShipFoghorn(cfg.FoghornPitch);
 
@@ -486,6 +503,8 @@ namespace Barnacle.Harbor
                 // REAL MODELED 3D LOW-POLY WHALE (Whale_LowPoly.prefab — ZERO primitive cubes!)
                 GameObject whaleVis = Instantiate(cfg.ShipPrefab, root.transform);
                 whaleVis.name = "ModeledWhaleVisual";
+                // The imported bounding box blocked the back and intercepted the scraping ray.
+                if (whaleVis.TryGetComponent<BoxCollider>(out var box)) box.enabled = false;
                 whaleVis.transform.localPosition = new Vector3(0f, cfg.PrefabYOffset, 0f);
                 whaleVis.transform.localRotation = Quaternion.identity;
                 whaleVis.transform.localScale = Vector3.one * cfg.PrefabScale;
@@ -496,6 +515,7 @@ namespace Barnacle.Harbor
 
                 var smr = whaleVis.GetComponentInChildren<SkinnedMeshRenderer>();
                 _vesselSkinnedRenderers[bayIndex] = smr;
+                if (smr != null) BuildWhaleAccess(smr);
                 barnacleTargetMeshFilter = smr == null ? whaleVis.GetComponentInChildren<MeshFilter>() : null;
                 skipTopCap = false;
             }
@@ -565,27 +585,46 @@ namespace Barnacle.Harbor
             _vesselSkipTopCap[bayIndex] = skipTopCap;
         }
 
+        private static void BuildWhaleAccess(SkinnedMeshRenderer whale)
+        {
+            var scaffold = GameObject.Find("Z5_WhaleCareScaffolding");
+            if (scaffold == null) return;
+            var deck = scaffold.transform.Find("WalkDeck_F3_L");
+            if (deck == null) return;
+            Bounds bounds = whale.bounds;
+            Vector3 start = deck.position + Vector3.right * (deck.localScale.x * .4f);
+            // Land on the broad shoulder, clear of the steep tail.
+            start.z -= bounds.extents.z * .484f;
+            Vector3 end = new Vector3(bounds.center.x - 2f, bounds.max.y + .25f, start.z);
+            Vector3 span = end - start;
+            var bridge = Instantiate(deck, deck.parent);
+            bridge.name = "WhaleBackGangway";
+            bridge.SetPositionAndRotation((start + end) * .5f, Quaternion.LookRotation(span));
+            bridge.localScale = new Vector3(2.4f, .16f, span.magnitude + .25f);
+        }
+
         private void PopulateZoneBarnacles(int bayIndex)
         {
             BayConfig cfg = bays[bayIndex];
             int cycle = _bayCycleCounts[bayIndex];
             double weightScale = Math.Pow(1.5, cycle - 1);
             double goldScale = Math.Pow(1.6, cycle - 1);
-            float hpScale = 1f + (cycle - 1) * 0.35f;
+            float shellHp = WorkshopCatalog.Current.shellHealth;
 
             if (barnacleField == null) return;
 
-            int crustLayers = Mathf.Max(1, cfg.CrustLayers);
+            var district = HarborWorkload.Current.districts[bayIndex];
+            int crustLayers = district.Layers;
 
             if (_vesselSkinnedRenderers[bayIndex] != null)
             {
                 _vesselHostIds[bayIndex] = barnacleField.RegisterSkinnedMeshHost(
                     bayIndex,
                     _vesselSkinnedRenderers[bayIndex],
-                    cfg.VisualBarnacleCount,
+                    district.Patches,
                     cfg.CountWeightPerBarnacle * weightScale,
                     cfg.GoldPerBarnacle * goldScale,
-                    cfg.BarnacleHp * hpScale,
+                    shellHp,
                     cfg.ScaleMin,
                     cfg.ScaleMax,
                     seed: 4214 + bayIndex * 311 + cycle * 47,
@@ -596,7 +635,7 @@ namespace Barnacle.Harbor
             if (_vesselMeshFilters[bayIndex] == null) return;
 
             int extraCount = _extraVesselMeshFilters[bayIndex] != null ? _extraVesselMeshFilters[bayIndex].Length : 0;
-            int perVesselVisual = Mathf.Max(200, cfg.VisualBarnacleCount / (1 + extraCount));
+            int perVesselVisual = Mathf.Max(200, district.Patches / (1 + extraCount));
 
             _vesselHostIds[bayIndex] = barnacleField.RegisterMeshHost(
                 bayIndex,
@@ -604,7 +643,7 @@ namespace Barnacle.Harbor
                 perVesselVisual,
                 cfg.CountWeightPerBarnacle * weightScale,
                 cfg.GoldPerBarnacle * goldScale,
-                cfg.BarnacleHp * hpScale,
+                shellHp,
                 cfg.ScaleMin,
                 cfg.ScaleMax,
                 seed: 4214 + bayIndex * 311 + cycle * 47,
@@ -623,7 +662,7 @@ namespace Barnacle.Harbor
                         perVesselVisual,
                         cfg.CountWeightPerBarnacle * weightScale,
                         cfg.GoldPerBarnacle * goldScale,
-                        cfg.BarnacleHp * hpScale,
+                        shellHp,
                         cfg.ScaleMin,
                         cfg.ScaleMax,
                         seed: 6214 + bayIndex * 311 + e * 97 + cycle * 47,
@@ -641,7 +680,7 @@ namespace Barnacle.Harbor
                     cfg.PillarBarnacleCount,
                     cfg.CountWeightPerBarnacle * weightScale,
                     cfg.GoldPerBarnacle * goldScale,
-                    cfg.BarnacleHp * 0.85f * hpScale,
+                    shellHp,
                     minY: 1.25f,
                     maxY: 4.85f,
                     seed: 9001 + bayIndex * 71 + cycle * 19);

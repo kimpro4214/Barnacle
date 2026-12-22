@@ -6,29 +6,8 @@ using Barnacle.Core;
 
 namespace Barnacle.Player
 {
-    /// <summary>
-    /// 5-Tool Real-Modeled Shipyard Arsenal with HARD Early-Game Pacing + High-Impact Scraping Juice:
-    /// - 0: Putty Knife (Real 3D Model) — tight 0.34m precision radius, gritty multi-hit crust cracking!
-    /// - 1: Wide Putty Scraper (Real 3D Model) — broad steel hull blade
-    /// - 2: Barnacle Vacuum (Real 3D Model) — dedicated floor suction cone
-    /// - 3: Hydro-Jet Blaster (Real 3D URP Model) — rapid wide hull stripping
-    /// - 4: Blast Air Launcher (Real 3D URP Model) — AoE crust explosion + Blast-Jumping!
-    /// Multi-layer Juice: shell chunks + chalky calcium dust cloud + golden pearl sparks + crosshair hit-marker X + FOV kick!
-    /// </summary>
     public class HarborToolController : MonoBehaviour
     {
-        [System.Serializable]
-        public struct ToolSpec
-        {
-            public string ShortLabel;
-            public float Range;
-            public float Radius;
-            public float DamagePerTick;
-            public float TickInterval;
-            public float StrokeIntensity;
-            public float ShakeTrauma;
-        }
-
         [Header("References")]
         [SerializeField] private HarborPlayerController playerController;
         [SerializeField] private HarborVitalsAndBag vitalsAndBag;
@@ -39,26 +18,16 @@ namespace Barnacle.Player
         [SerializeField] private GameObject[] tierVisuals;
         [SerializeField] private LayerMask scrapeSurfaceMask = ~0;
 
-        [Header("5 Tools — Gritty Early Start -> Instant-Pop High-Volume Shredding!")]
-        [SerializeField] private ToolSpec[] tiers =
-        {
-            new() { ShortLabel = "Putty",  Range = 3.6f,  Radius = 0.26f, DamagePerTick = 0.50f, TickInterval = 0.28f, StrokeIntensity = 1.00f, ShakeTrauma = 0.22f },
-            new() { ShortLabel = "Wide",   Range = 4.4f,  Radius = 0.56f, DamagePerTick = 1.80f, TickInterval = 0.22f, StrokeIntensity = 1.15f, ShakeTrauma = 0.26f },
-            new() { ShortLabel = "Vacuum", Range = 8.8f,  Radius = 2.60f, DamagePerTick = 0.35f, TickInterval = 0.12f, StrokeIntensity = 0.40f, ShakeTrauma = 0.10f },
-            new() { ShortLabel = "Jet",    Range = 11.5f, Radius = 1.75f, DamagePerTick = 7.50f, TickInterval = 0.16f, StrokeIntensity = 0.65f, ShakeTrauma = 0.26f },
-            new() { ShortLabel = "Blast",  Range = 28.0f, Radius = 3.80f, DamagePerTick = 38.0f, TickInterval = 0.52f, StrokeIntensity = 1.35f, ShakeTrauma = 0.50f }
-        };
-
-        private struct BlastCanister
-        {
-            public Transform Visual;
-            public Vector3 Velocity;
-            public float Age;
-        }
+        private WorkToolView _view;
+        private float _collectCooldown;
+        private float _collectDuration;
+        private int _shown = -1;
+        public int LastRemoved { get; private set; }
+        public double LastGathered { get; private set; }
+        public int StrokeVersion { get; private set; }
 
         private InputAction _attackAction;
-        private readonly List<ScrapedBarnacleDrop> _dropsBuffer = new(512);
-        private readonly List<BlastCanister> _canisters = new(6);
+        private readonly List<ScrapedBarnacleDrop> _dropsBuffer = new(26000);
 
         private int _currentTierIndex;
         private float _tickCooldown;
@@ -75,18 +44,17 @@ namespace Barnacle.Player
         private ParticleSystem _dustMistParticles;
         private Material _shardMat;
         private Material _dustMat;
-        private Material _canisterMat;
 
         public int CurrentTierIndex => _currentTierIndex;
-        public int TierCount => tiers.Length;
+        public int TierCount => WorkshopCatalog.Scrapers;
         public bool AimingAtBarnacle { get; private set; }
         public float AimedBarnacleHp01 { get; private set; } = 1f;
         public int AimedBayIndex { get; private set; } = -1;
         public float HitMarkerAlpha { get; private set; }
         public bool LastHitWasBreak { get; private set; }
 
-        public string GetShortLabel(int i) => tiers[Mathf.Clamp(i, 0, tiers.Length - 1)].ShortLabel;
-        public ToolSpec GetToolSpec(int i) => tiers[Mathf.Clamp(i, 0, tiers.Length - 1)];
+        public string GetShortLabel(int i) => WorkshopCatalog.Current.gear[i].Tag;
+        public WorkshopCatalog.Gear GetToolSpec(int i) => economy.Gear(i);
 
         public void WireReferences(
             HarborPlayerController controller,
@@ -111,20 +79,13 @@ namespace Barnacle.Player
             if (vitalsAndBag == null) vitalsAndBag = GetComponent<HarborVitalsAndBag>();
             if (InputSystem.actions != null) _attackAction = InputSystem.actions.FindAction("Player/Attack");
             CreateJuiceParticles();
-            Shader sh = Shader.Find("Universal Render Pipeline/Lit");
-            if (sh != null)
-            {
-                _canisterMat = new Material(sh);
-                _canisterMat.SetColor("_BaseColor", new Color(1.0f, 0.52f, 0.12f));
-                _canisterMat.EnableKeyword("_EMISSION");
-                _canisterMat.SetColor("_EmissionColor", new Color(1.0f, 0.45f, 0.08f) * 1.4f);
-            }
         }
 
         private void Start()
         {
             if (toolVisualPivot != null)
             {
+                _view = new WorkToolView(toolVisualPivot);
                 _restPos = toolVisualPivot.localPosition;
                 _restRot = toolVisualPivot.localRotation;
             }
@@ -139,16 +100,14 @@ namespace Barnacle.Player
             if (_dustMistParticles != null) Destroy(_dustMistParticles.gameObject);
             if (_shardMat != null) Destroy(_shardMat);
             if (_dustMat != null) Destroy(_dustMat);
-            if (_canisterMat != null) Destroy(_canisterMat);
-            for (int i = 0; i < _canisters.Count; i++)
-                if (_canisters[i].Visual != null) Destroy(_canisters[i].Visual.gameObject);
+            _view?.Dispose();
         }
 
         private void HandleToolUnlocked(int tier) => TryEquipTier(tier);
 
         public bool TryEquipTier(int index)
         {
-            if (index < 0 || index >= tiers.Length) return false;
+            if (index < 0 || index >= WorkshopCatalog.Scrapers) return false;
             if (economy != null && !economy.IsToolUnlocked(index)) return false;
             _currentTierIndex = index;
             ApplyToolVisual();
@@ -157,14 +116,18 @@ namespace Barnacle.Player
 
         private void ApplyToolVisual()
         {
-            if (tierVisuals == null) return;
+            int index = _collectCooldown > 0 && economy != null ? economy.CollectorIndex : _currentTierIndex;
+            if (_shown == index || tierVisuals == null) return;
+            _shown = index;
+            _view?.Show(index);
             for (int i = 0; i < tierVisuals.Length; i++)
-                if (tierVisuals[i] != null) tierVisuals[i].SetActive(i == _currentTierIndex);
+                if (tierVisuals[i] != null) tierVisuals[i].SetActive(i < 2 && i == index);
         }
 
         private void Update()
         {
-            UpdateBlastCanisters();
+            _collectCooldown = Mathf.Max(0, _collectCooldown - Time.deltaTime);
+            ApplyToolVisual();
 
             if (HitMarkerAlpha > 0f) HitMarkerAlpha = Mathf.Max(0f, HitMarkerAlpha - Time.unscaledDeltaTime * 4.8f);
             if (_fovKick > 0f)
@@ -179,7 +142,7 @@ namespace Barnacle.Player
 
             if (toolVisualPivot != null)
             {
-                bool shouldShow = !(playerController != null && playerController.IsControlLocked);
+                bool shouldShow = !blocked;
                 if (toolVisualPivot.gameObject.activeSelf != shouldShow) toolVisualPivot.gameObject.SetActive(shouldShow);
             }
 
@@ -213,8 +176,8 @@ namespace Barnacle.Player
                 if (Mathf.Abs(scroll) > 0.1f)
                 {
                     int dir = scroll > 0f ? -1 : 1;
-                    for (int step = 1; step <= tiers.Length; step++)
-                        if (TryEquipTier((_currentTierIndex + dir * step + tiers.Length) % tiers.Length)) break;
+                    for (int step = 1; step <= WorkshopCatalog.Scrapers; step++)
+                        if (TryEquipTier((_currentTierIndex + dir * step + WorkshopCatalog.Scrapers) % WorkshopCatalog.Scrapers)) break;
                 }
             }
         }
@@ -229,9 +192,10 @@ namespace Barnacle.Player
 
             if (playerController == null || playerController.PlayerCamera == null || barnacleField == null) return;
 
-            ToolSpec spec = tiers[_currentTierIndex];
-            float dmg = spec.DamagePerTick * (economy != null ? economy.DamageMultiplier : 1f);
-            float rad = spec.Radius * (economy != null ? economy.RadiusMultiplier : 1f);
+            if (economy == null) return;
+            var spec = economy.Gear(_currentTierIndex);
+            float dmg = spec.Power * economy.ZonePowerBonus;
+            float rad = spec.Radius;
             int maxBay = economy != null ? economy.MaxUnlockedBayIndex : 0;
 
             Camera cam = playerController.PlayerCamera;
@@ -240,7 +204,7 @@ namespace Barnacle.Player
 
             if (hitSurface)
             {
-                AimingAtBarnacle = barnacleField.HasBarnacleNear(hit.point, Mathf.Max(0.42f, rad * 0.90f), maxBay, out float hp01, out int bayIdx);
+                AimingAtBarnacle = barnacleField.HasBarnacleNear(hit.point, rad, maxBay, out float hp01, out int bayIdx);
                 AimedBarnacleHp01 = hp01;
                 AimedBayIndex = bayIdx;
             }
@@ -248,36 +212,40 @@ namespace Barnacle.Player
             if (Cursor.lockState != CursorLockMode.Locked) return;
 
             Mouse mouse = Mouse.current;
-            bool holding = (mouse != null && mouse.leftButton.isPressed) || (_attackAction != null && _attackAction.IsPressed());
-            _isHoldingScrape = holding;
-            _wasScrapingSurface = holding && hitSurface;
-
-            if (_currentTierIndex == 2 && holding && pickupSystem != null)
+            bool gather = mouse?.rightButton.isPressed == true || Gamepad.current?.leftTrigger.isPressed == true;
+            if (gather || _collectCooldown > 0)
             {
-                Vector3 nozzle = cam.transform.position + cam.transform.forward * 0.65f + Vector3.down * 0.15f;
-                int sucked = pickupSystem.VacuumPullCone(nozzle, cam.transform.forward, spec.Range, rad, Time.deltaTime);
-                if (sucked > 0 && playerController != null) playerController.AddTrauma(0.05f);
+                if (_collectCooldown <= 0 && pickupSystem != null)
+                {
+                    var collector = economy.Gear(economy.CollectorIndex);
+                    _collectDuration = _collectCooldown = collector.Interval;
+                    double taken = pickupSystem.CollectStroke(ray, collector.Range, collector.Radius, collector.Capacity, vitalsAndBag);
+                    if (taken > 0) { LastGathered = taken; StrokeVersion++; }
+                    ApplyToolVisual();
+                }
+                return;
             }
 
+            bool holding = mouse?.leftButton.isPressed == true || Gamepad.current?.rightTrigger.isPressed == true ||
+                           (_attackAction != null && _attackAction.IsPressed());
+            _isHoldingScrape = holding;
+            _wasScrapingSurface = holding && hitSurface;
+            if (holding && _currentTierIndex >= 3)
+                _view?.Target(hitSurface ? hit.point : ray.GetPoint(spec.Range));
             float hasteMult = vitalsAndBag != null ? vitalsAndBag.DrinkScrapeSpeedMult : 1f;
             _tickCooldown -= Time.deltaTime * hasteMult;
             if (!holding || _tickCooldown > 0f) return;
 
-            _tickCooldown = spec.TickInterval;
+            _tickCooldown = spec.Interval;
             _scrapeStrokePhase = 0.001f;
-
-            if (_currentTierIndex == 4)
-            {
-                FireBlastCanister(cam.transform.position + cam.transform.forward * 0.7f, cam.transform.forward);
-                if (playerController != null) playerController.AddTrauma(spec.ShakeTrauma * 0.65f);
-                return;
-            }
 
             if (!hitSurface) return;
 
-            int destroyed = barnacleField.Scrape(hit.point, rad, dmg, maxBay, _dropsBuffer, out bool hitPearl);
+            int destroyed = barnacleField.Scrape(hit.point, rad, dmg, maxBay, _dropsBuffer, out bool hitPearl, precision: _currentTierIndex == 0);
             if (destroyed > 0)
             {
+                LastRemoved = destroyed;
+                StrokeVersion++;
                 _popFlickTimer = 0.16f;
                 HitMarkerAlpha = 1f;
                 LastHitWasBreak = true;
@@ -285,7 +253,7 @@ namespace Barnacle.Player
 
                 EmitJuiceBurst(hit.point, hit.normal, Mathf.Clamp(10 + destroyed * 3, 14, 34), hitPearl, isBreak: true);
                 if (pickupSystem != null) pickupSystem.SpawnScrapedDrops(_dropsBuffer, hitPearl, playAudio: true);
-                if (playerController != null) playerController.AddTrauma(spec.ShakeTrauma + (hitPearl ? 0.22f : 0f));
+                if (playerController != null) playerController.AddTrauma(0.20f + (hitPearl ? 0.22f : 0f));
             }
             else if (AimingAtBarnacle)
             {
@@ -293,78 +261,7 @@ namespace Barnacle.Player
                 HitMarkerAlpha = 0.62f;
                 LastHitWasBreak = false;
                 EmitJuiceBurst(hit.point, hit.normal, 7, false, isBreak: false);
-                if (playerController != null) playerController.AddTrauma(spec.ShakeTrauma * 0.45f);
-            }
-        }
-
-        private void FireBlastCanister(Vector3 origin, Vector3 forward)
-        {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            go.name = "BlastCanister";
-            go.transform.position = origin;
-            go.transform.localScale = Vector3.one * 0.26f;
-            Destroy(go.GetComponent<Collider>());
-            if (_canisterMat != null) go.GetComponent<MeshRenderer>().sharedMaterial = _canisterMat;
-
-            _canisters.Add(new BlastCanister { Visual = go.transform, Velocity = forward * 24f + Vector3.up * 2.8f, Age = 0f });
-            pickupSystem?.PlayBlastBoom();
-        }
-
-        private void UpdateBlastCanisters()
-        {
-            if (_canisters.Count == 0) return;
-            float dt = Time.deltaTime;
-            ToolSpec spec = tiers[4];
-            float dmg = spec.DamagePerTick * (economy != null ? economy.DamageMultiplier : 1f);
-            float rad = spec.Radius * (economy != null ? economy.RadiusMultiplier : 1f);
-            int maxBay = economy != null ? economy.MaxUnlockedBayIndex : 0;
-
-            for (int i = _canisters.Count - 1; i >= 0; i--)
-            {
-                var c = _canisters[i];
-                c.Age += dt;
-                c.Velocity.y -= 15f * dt;
-                Vector3 step = c.Velocity * dt;
-                float stepLen = step.magnitude;
-
-                RaycastHit rh = default;
-                bool hit = stepLen > 0.001f && Physics.SphereCast(c.Visual.position, 0.18f, step / stepLen, out rh, stepLen, scrapeSurfaceMask, QueryTriggerInteraction.Ignore);
-                if (hit || c.Age > 2.2f)
-                {
-                    Vector3 blastPos = hit ? rh.point : c.Visual.position;
-                    Vector3 blastNorm = hit ? rh.normal : Vector3.up;
-
-                    if (barnacleField != null)
-                    {
-                        int destroyed = barnacleField.Scrape(blastPos, rad, dmg, maxBay, _dropsBuffer, out bool hitPearl);
-                        if (destroyed > 0 && pickupSystem != null)
-                            pickupSystem.SpawnScrapedDrops(_dropsBuffer, hitPearl, playAudio: true);
-                    }
-
-                    EmitJuiceBurst(blastPos, blastNorm, 48, true, isBreak: true);
-                    pickupSystem?.PlayBlastBoom();
-                    _fovKick = 4.2f;
-
-                    if (playerController != null)
-                    {
-                        Vector3 toPlayer = playerController.transform.position - blastPos;
-                        float dist = toPlayer.magnitude;
-                        if (dist < 4.5f)
-                        {
-                            float boost = Mathf.Lerp(14.0f, 4.0f, dist / 4.5f);
-                            playerController.AddImpulse((toPlayer.normalized * 0.45f + Vector3.up * 0.95f).normalized * boost);
-                        }
-                        playerController.AddTrauma(0.60f);
-                    }
-
-                    Destroy(c.Visual.gameObject);
-                    _canisters.RemoveAt(i);
-                }
-                else
-                {
-                    c.Visual.position += step;
-                    _canisters[i] = c;
-                }
+                if (playerController != null) playerController.AddTrauma(0.20f * 0.45f);
             }
         }
 
@@ -372,7 +269,7 @@ namespace Barnacle.Player
         {
             if (toolVisualPivot == null || !toolVisualPivot.gameObject.activeSelf) return;
             float dt = Time.deltaTime;
-            ToolSpec spec = tiers[_currentTierIndex];
+            _view?.Animate(_isHoldingScrape, dt);
             if (_popFlickTimer > 0f) _popFlickTimer = Mathf.Max(0f, _popFlickTimer - dt);
 
             if (_scrapeStrokePhase > 0f)
@@ -387,10 +284,19 @@ namespace Barnacle.Player
             Vector3 offset = new Vector3(swayX, swayY, 0f);
             Vector3 rotEuler = Vector3.zero;
 
-            if (_currentTierIndex <= 1)
+            if (_collectCooldown > 0)
+            {
+                float phase = 1 - _collectCooldown / _collectDuration;
+                float reach = Mathf.Sin(phase * Mathf.PI);
+                float lift = -Mathf.Sin(phase * Mathf.PI * 2);
+                float amount = economy.CollectorIndex == 7 ? .18f : 1f;
+                offset += amount * new Vector3(-.18f * reach, .085f * lift, .24f * reach);
+                rotEuler += amount * new Vector3(-24 * lift, -12 * reach, 15 * lift);
+            }
+            else if (_currentTierIndex <= 1)
             {
                 float p = _scrapeStrokePhase;
-                float intensity = spec.StrokeIntensity;
+                float intensity = 1f;
                 if (p > 0f)
                 {
                     float pushForward, scoopUp, pitchDip, yawSweep, rollTilt;
@@ -442,7 +348,7 @@ namespace Barnacle.Player
             {
                 float press = _isHoldingScrape ? 1f : 0f;
                 float vib = _isHoldingScrape ? Mathf.Sin(Time.time * 72f) * 0.012f : 0f;
-                float kick = Mathf.Sin(_scrapeStrokePhase * Mathf.PI) * spec.StrokeIntensity;
+                float kick = Mathf.Sin(_scrapeStrokePhase * Mathf.PI) * 1f;
                 offset += new Vector3(vib, press * 0.015f - kick * 0.025f, _currentTierIndex == 2 ? press * 0.06f : -kick * 0.11f);
                 rotEuler += new Vector3(-kick * 16f, vib * 150f, 0f);
             }

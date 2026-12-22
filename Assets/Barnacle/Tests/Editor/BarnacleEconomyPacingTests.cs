@@ -6,16 +6,95 @@ using Barnacle.Player;
 
 namespace Barnacle.Tests.Editor
 {
-    /// <summary>
-    /// Mathematical Playtime & Economy Simulation Unit Tests (10-Hour Target Pacing!):
-    /// Proves via deterministic EditMode tests that:
-    /// 1. Early manual scraping (Zone 1 + Zone 2 start) genuinely requires gritty 2-3 hours of hard manual effort.
-    /// 2. Full 6-Zone progression (~1.41M barnacles -> Modeled Whale + Modeled Mega Cruise Liner) lands in the ~8-12h (~10h) band!
-    /// 3. Strict 45-item bag capacity NEVER overflows.
-    /// 4. 3-Role Automation Pipeline (Scraper -> Floor -> Collector -> Zone Crate -> Seller Truck -> Gold) conserves 100% of value!
-    /// </summary>
     public class BarnacleEconomyPacingTests
     {
+        [Test]
+        public void DistantBerth_ConservesWorkWhenLoadedAndScraped()
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                var field = go.AddComponent<Barnacle.Barnacles.BarnacleClusterField>();
+                var mesh = go.GetComponent<MeshFilter>();
+                const int zone = 5;
+                const int patches = 100;
+                int layers = HarborWorkload.Current.districts[zone].Layers;
+                float hp = WorkshopCatalog.Current.shellHealth;
+                Assert.AreEqual(4f, hp);
+                field.Reserve(zone, patches * layers);
+                Assert.IsFalse(field.GetBayStats(zone).IsCleared);
+                Assert.IsTrue(field.NeedsBotSite(zone));
+                go.transform.position = new Vector3(1658, 3, 412);
+                int id = field.RegisterMeshHost(zone, mesh, patches, 1, 1, hp, .2f, .4f, 42, crustLayers: layers);
+                field.Reserve(zone, -patches * layers);
+                Assert.AreEqual(patches * layers, field.GetBayStats(zone).VisualTotal);
+                Assert.IsFalse(field.NeedsBotSite(zone));
+                Assert.IsTrue(field.NearestShell(zone, go.transform.position, out var point));
+                var drops = new System.Collections.Generic.List<Barnacle.Barnacles.ScrapedBarnacleDrop>();
+                Assert.AreEqual(0, field.Scrape(point, 4, hp, zone - 1, drops, out _));
+                Assert.AreEqual(patches, field.Scrape(point, 4, hp, zone, drops, out _));
+                Assert.AreEqual(patches * (layers - 1), field.RemainingOnHost(id));
+                Assert.AreEqual(patches * (layers - 1), field.Scrape(point, 4, hp * layers, zone, drops, out _));
+                Assert.IsTrue(field.GetBayStats(zone).IsCleared);
+                Assert.IsFalse(field.NearestShell(zone, point, out _));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        [Test]
+        public void Workshop_SeparatesRanksAndCollectorFromScraper()
+        {
+            var go = new GameObject("Workshop test");
+            try
+            {
+                var economy = go.AddComponent<HarborEconomyManager>();
+                economy.InitializeForTests();
+                int glove = economy.CollectorIndex;
+                Assert.AreEqual(1, economy.Gear(glove).Capacity);
+                Assert.IsFalse(economy.TryUpgradeGear(0));
+                economy.AddBonusGoldFlat(1000000);
+                Assert.IsFalse(economy.TryUpgradeGear(1));
+                Assert.IsTrue(economy.TryUpgradeGear(0));
+                Assert.AreEqual(0, economy.Rank(glove));
+                Assert.IsTrue(economy.TryUnlockTool(glove + 1));
+                Assert.AreEqual(glove + 1, economy.CollectorIndex);
+                Assert.IsTrue(economy.TryUnlockTool(1));
+                Assert.AreEqual(glove + 1, economy.CollectorIndex);
+                for (int i = 0; i < WorkshopCatalog.MaxRank; i++)
+                    Assert.IsTrue(economy.TryUpgradeGear(glove));
+                Assert.IsFalse(economy.TryUpgradeGear(glove));
+                Assert.AreEqual(1, economy.Rank(0));
+                Assert.AreEqual(0, economy.Rank(1));
+                Assert.IsFalse(economy.EquipCollector(1));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        [Test]
+        public void PartialPile_PreservesCountAndValueForSecondTrip()
+        {
+            var go = new GameObject("Gather test");
+            try
+            {
+                var bag = go.AddComponent<HarborVitalsAndBag>();
+                var piles = go.AddComponent<Barnacle.Barnacles.BarnaclePickupSystem>();
+                var drops = new System.Collections.Generic.List<Barnacle.Barnacles.ScrapedBarnacleDrop>();
+                var origin = Vector3.up * 1000;
+                for (int i = 1; i <= 100; i++)
+                    drops.Add(new Barnacle.Barnacles.ScrapedBarnacleDrop
+                        { CountWeight = 1, GoldValue = i, Position = origin, Normal = Vector3.up });
+                piles.SpawnScrapedDrops(drops, false, false);
+                var ray = new Ray(origin + 2 * Vector3.up, Vector3.down);
+                Assert.AreEqual(0, bag.BagCount);
+                Assert.AreEqual(1, piles.CollectStroke(ray, 3, 1, 1, bag));
+                Assert.AreEqual(44, piles.CollectStroke(ray, 3, 1, 100, bag));
+                piles.CollectPickupsNearPoint(origin, 3, 100, out double value, out double left, out _);
+                Assert.AreEqual(55, left);
+                Assert.AreEqual(5050, bag.PendingGold + value, .00001);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
         [Test]
         public void StrictBagCapacity_RefusesExcessPickups_AndSellsInstantlyInOneShot()
         {
@@ -82,50 +161,53 @@ namespace Barnacle.Tests.Editor
         public void TenHourProgressionCurve_HasHardEarlyGame_AndRealisticFullClearTime()
         {
             var go = new GameObject("SimEcon");
+            try { SimulateProgression(go); }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        private static void SimulateProgression(GameObject go)
+        {
             var econ = go.AddComponent<HarborEconomyManager>();
             econ.InitializeForTests();
 
-            // Exact 1:1 mirror of HarborMainSceneBuilder 6 Zones:
-            // Early game = gritty 1-by-1 scraping -> Late game = 1-HIT INSTANT SHREDDING across GIGANTIC multi-layer vessels!
-            double[] zonePatches     = { 2600, 5200, 9500, 14500, 18500, 26000 };
-            double[] zoneCrustLayers = { 1,    2,    18,   24,    24,    28    };
+            var districts = HarborWorkload.Current.districts;
+            Assert.AreEqual(HarborEconomyManager.MaxZones, districts.Length);
             double[] zoneGoldPerPop  = { 1.0,  3.0,  12.0, 50.0,  220.0, 1000.0 };
-            double[] zoneHpPerLayer  = { 4.6,  4.5,  10.0, 22.0,  45.0,  90.0  };
             double[] zoneBonus       = { 450,  4500, 55000, 450000, 3200000, 25000000 };
 
-            // Exact 1:1 mirror of HarborToolController 5 Tools: (avgPatchesHitPerStroke, dmgPerTick, tickSec)
-            double[] toolHits = { 1.05, 1.85, 1.85, 3.20, 10.0 };
-            double[] toolDmg  = { 0.50, 1.80, 1.80, 7.50, 38.0 };
-            double[] toolTick = { 0.28, 0.22, 0.22, 0.16, 0.52 };
+            // Estimate distinct patches crossed per stroke, accounting for overlap on cleaned areas.
+            // Travel and targeting times are modelling assumptions, not measured player data.
+            double[] toolHits = { 1, 3, 10, 30, 120 };
+            double shellHp = WorkshopCatalog.Current.shellHealth;
 
             int currentZone = 0;
-            double remainingPops = zonePatches[0] * zoneCrustLayers[0];
+            double remainingPops = districts[0].Total;
             double totalSeconds = 0;
-            double[] zoneClearHours = new double[zonePatches.Length];
-            double[] zoneStrokesSum = new double[zonePatches.Length];
-            double[] zonePpsSum = new double[zonePatches.Length];
-            int[] zoneSteps = new int[zonePatches.Length];
+            double[] zoneClearHours = new double[districts.Length];
+            double[] zoneStrokesSum = new double[districts.Length];
+            double[] zonePpsSum = new double[districts.Length];
+            int[] zoneSteps = new int[districts.Length];
             const double dt = 10.0;
 
-            while (currentZone < zonePatches.Length && totalSeconds < 14.0 * 3600.0)
+            while (currentZone < districts.Length && totalSeconds < 14.0 * 3600.0)
             {
                 totalSeconds += dt;
 
                 int bestTool = 0;
-                if (econ.IsToolUnlocked(4)) bestTool = 4;
-                else if (econ.IsToolUnlocked(3)) bestTool = 3;
-                else if (econ.IsToolUnlocked(1)) bestTool = 1;
-
-                // Real manual scraping throughput: strokes per layer pop + bag walk trips!
-                double strokesPerSec = 1.0 / toolTick[bestTool];
-                double dmgPerStroke = toolDmg[bestTool] * econ.DamageMultiplier;
-                double strokesToBreak = Math.Max(1.0, Math.Ceiling(zoneHpPerLayer[currentZone] / dmgPerStroke));
-                double rawPopsPerSec = (strokesPerSec / strokesToBreak) * toolHits[bestTool] * econ.RadiusMultiplier;
-
-                double roundTripSec = (econ.IsToolUnlocked(2) ? 8.0 : 20.0) / econ.MoveSpeedMultiplier;
-                double fillSec = Math.Max(1.0, econ.MaxBagCapacity) / Math.Max(0.05, rawPopsPerSec);
-                double manualEfficiency = fillSec / (fillSec + roundTripSec);
-                double effectiveManualPopsPerSec = rawPopsPerSec * manualEfficiency;
+                for (int i = 1; i < econ.ToolCount; i++)
+                    if (econ.IsToolUnlocked(i)) bestTool = i;
+                var tool = econ.Gear(bestTool);
+                var collector = econ.Gear(econ.CollectorIndex);
+                double damage = tool.Power * econ.ZonePowerBonus;
+                double strokesToBreak = Math.Max(1, Math.Ceiling(shellHp / damage - .0001));
+                double layers = Math.Clamp(Math.Floor(damage / shellHp), 1, districts[currentZone].Layers);
+                double patches = toolHits[bestTool];
+                double batch = patches * layers;
+                double gatherStrokes = Math.Ceiling(batch / collector.Capacity);
+                double roundTripSec = 20.0 / econ.MoveSpeedMultiplier;
+                double seconds = tool.Interval * strokesToBreak + collector.Interval * gatherStrokes
+                    + 1.0 / econ.MoveSpeedMultiplier + batch * roundTripSec / econ.MaxBagCapacity;
+                double effectiveManualPopsPerSec = batch / seconds;
 
                 // 3-Role Automation Bot pipeline throughput (Scraper -> Collector -> Seller!)
                 double botPopsPerSec = 0;
@@ -156,7 +238,7 @@ namespace Barnacle.Tests.Editor
                 for (int buys = 0; buys < 4; buys++)
                 {
                     bool bought = false;
-                    for (int t = 1; t < econ.ToolCount; t++)
+                    for (int t = 1; t < econ.GearCount; t++)
                     {
                         if (!econ.IsToolUnlocked(t) && econ.TryUnlockTool(t)) { bought = true; break; }
                     }
@@ -179,6 +261,8 @@ namespace Barnacle.Tests.Editor
                         }
                     }
                     if (bestStat >= 0 && econ.TryBuyStat(bestStat)) bought = true;
+                    if (!bought) bought = econ.TryUpgradeGear(econ.CollectorIndex);
+                    if (!bought && bestTool != 0) bought = econ.TryUpgradeGear(bestTool);
                     if (!bought) break;
                 }
 
@@ -188,7 +272,7 @@ namespace Barnacle.Tests.Editor
                     econ.MarkZoneCleared(currentZone);
                     zoneClearHours[currentZone] = totalSeconds / 3600.0;
                     currentZone++;
-                    if (currentZone < zonePatches.Length) remainingPops = zonePatches[currentZone] * zoneCrustLayers[currentZone];
+                    if (currentZone < districts.Length) remainingPops = districts[currentZone].Total;
                 }
             }
 
@@ -221,7 +305,6 @@ namespace Barnacle.Tests.Editor
             Assert.GreaterOrEqual(totalHours, 8.5, $"Full game too short ({totalHours:F2}h) — target ~10h!");
             Assert.LessOrEqual(totalHours, 11.8, $"Full game too slow ({totalHours:F2}h) — target ~10h!");
 
-            UnityEngine.Object.DestroyImmediate(go);
         }
     }
 }

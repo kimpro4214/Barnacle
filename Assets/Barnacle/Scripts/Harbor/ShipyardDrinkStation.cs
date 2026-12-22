@@ -27,7 +27,6 @@ namespace Barnacle.Harbor
         [SerializeField] private Transform jugVisual;
 
         private bool _tastedOnce;
-        private Vector3 _jugBasePos;
 
         public string DrinkName => drinkName;
         public bool IsPlayerInRange { get; private set; }
@@ -51,15 +50,21 @@ namespace Barnacle.Harbor
 
         private void Start()
         {
-            if (jugVisual != null) _jugBasePos = jugVisual.localPosition;
+            if (jugVisual == null) return;
+            var label = new GameObject("Refill sign").AddComponent<TextMesh>();
+            label.transform.SetParent(jugVisual, false);
+            label.transform.localPosition = Vector3.up * 2.1f;
+            label.transform.localRotation = Quaternion.Euler(0,180,0);
+            label.text = "REFILL";
+            label.anchor = TextAnchor.MiddleCenter;
+            label.fontSize = 52;
+            label.characterSize = .047f;
+            label.fontStyle = FontStyle.Bold;
+            label.color = new Color(.025f,.16f,.23f);
         }
 
         private void Update()
         {
-            if (jugVisual != null)
-            {
-                jugVisual.localPosition = _jugBasePos + new Vector3(0f, Mathf.Sin(Time.time * 2.4f) * 0.06f, 0f);
-            }
 
             if (playerTransform == null || vitalsAndBag == null || (economy != null && (economy.IsShopOpen || economy.IsCutscenePlaying)))
             {

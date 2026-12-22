@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 29d710240af34884aaf45f5e0f57c1f7, type: 3}
+  m_Name: HarborWorkload
+  m_EditorClassIdentifier: Assembly-CSharp::Barnacle.Core.HarborWorkload
+  crane: {fileID: 8252947371700466317, guid: e7756f3d7ece6fa4f94ebd6d71b9d655, type: 3}
+  container: {fileID: 8235707749179116428, guid: 2bf2da769c0daf246bf4ee65a634c911, type: 3}
+  districts:
+  - Berths: 1
+    Patches: 2600
+    Layers: 1
+  - Berths: 1
+    Patches: 5200
+    Layers: 2
+  - Berths: 16
+    Patches: 9500
+    Layers: 180
+  - Berths: 24
+    Patches: 14500
+    Layers: 224
+  - Berths: 30
+    Patches: 18500
+    Layers: 252
+  - Berths: 32
+    Patches: 26000
+    Layers: 252

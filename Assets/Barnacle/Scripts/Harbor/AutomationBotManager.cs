@@ -144,7 +144,7 @@ namespace Barnacle.Harbor
             {
                 if (barnacleField.TryGetRandomAliveInBay(bot.ZoneIndex, out Vector3 targetPos, out Vector3 normal))
                 {
-                    bot.TargetPos = targetPos + normal * 0.55f;
+                    bot.TargetPos = targetPos + normal * 0.24f;
                     bot.HasTarget = true;
                 }
                 else
@@ -160,15 +160,15 @@ namespace Barnacle.Harbor
             if (dist > 0.65f)
             {
                 Vector3 dir = to / dist;
-                bot.Transform.position += dir * (6.2f * speedBonus * dt);
+                bot.Transform.position += dir * Mathf.Min(dist, Mathf.Max(6.2f, dist * .4f) * speedBonus * dt);
                 bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, Quaternion.LookRotation(dir, Vector3.up), 1f - Mathf.Exp(-7f * dt));
             }
             else if (bot.ActionCooldown <= 0f)
             {
                 bot.ActionCooldown = 0.55f / speedBonus;
                 // High-volume crisp layer popping: Scraper bots 1-hit pop layers in their assigned zone!
-                float botDamage = 6.0f * Mathf.Pow(2.2f, bot.ZoneIndex) * (economy.DamageMultiplier * 0.50f);
-                float botRadius = 1.15f + bot.ZoneIndex * 0.38f;
+                float botDamage = WorkshopCatalog.Current.shellHealth;
+                float botRadius = .42f + bot.ZoneIndex * .14f;
                 int scraped = barnacleField.Scrape(bot.TargetPos, botRadius, botDamage, economy.MaxUnlockedBayIndex, _botDropBuffer, out bool pearl);
                 if (scraped > 0)
                 {
@@ -184,7 +184,6 @@ namespace Barnacle.Harbor
         // 2. COLLECTOR BOT (Beacon_Drone): scoops fallen barnacles off floor & deposits into Zone Crate!
         private void UpdateCollectorBot(BotAgent bot, float dt, float speedBonus)
         {
-            Vector3 zoneCenter = bayDirector != null ? bayDirector.GetBayCenter(bot.ZoneIndex) : Vector3.zero;
             Vector3 cratePos = bayDirector != null ? bayDirector.GetBaySellReceiver(bot.ZoneIndex) : Vector3.zero;
 
             if (bot.CarryingCargo)
@@ -195,7 +194,7 @@ namespace Barnacle.Harbor
                 if (d > 1.2f)
                 {
                     Vector3 dir = to / d;
-                    bot.Transform.position += dir * (9.5f * speedBonus * dt);
+                    bot.Transform.position += dir * (Mathf.Min(d, Mathf.Max(9.5f, d * .4f) * speedBonus * dt));
                     bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, Quaternion.LookRotation(dir, Vector3.up), 1f - Mathf.Exp(-8f * dt));
                 }
                 else
@@ -213,7 +212,7 @@ namespace Barnacle.Harbor
 
             if (!bot.HasTarget)
             {
-                if (pickupSystem.TryFindNearestFloatingPickup(zoneCenter, 38f, out Vector3 dropPos))
+                if (pickupSystem.TryFindNearestFloatingPickup(bot.Transform.position, 2500f, out Vector3 dropPos, bot.ZoneIndex))
                 {
                     bot.TargetPos = dropPos + Vector3.up * 0.65f;
                     bot.HasTarget = true;
@@ -230,7 +229,7 @@ namespace Barnacle.Harbor
             if (dist > 1.0f)
             {
                 Vector3 dir = toDrop / dist;
-                bot.Transform.position += dir * (9.5f * speedBonus * dt);
+                bot.Transform.position += dir * Mathf.Min(dist, Mathf.Max(9.5f, dist * .4f) * speedBonus * dt);
                 bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, Quaternion.LookRotation(dir, Vector3.up), 1f - Mathf.Exp(-9f * dt));
             }
             else if (bot.ActionCooldown <= 0f)

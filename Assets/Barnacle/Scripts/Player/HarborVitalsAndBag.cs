@@ -61,17 +61,6 @@ namespace Barnacle.Player
             dockReturnPoint = returnPoint;
         }
 
-        private void Start()
-        {
-            if (pickupSystem != null)
-            {
-                pickupSystem.ConfigureCollector(transform, CanAcceptPickup, TryCollectPickupIntoBag);
-            }
-        }
-
-        /// <summary>
-        /// Strictly blocks pulling or collecting ANY more barnacles once the bag hits capacity (e.g., 45/45)!
-        /// </summary>
         public bool CanAcceptPickup() => !IsBagFull;
 
         public bool TryCollectPickupIntoBag(double countWeight, double goldValue)
@@ -83,7 +72,8 @@ namespace Barnacle.Player
             }
 
             double space = RemainingBagSpace;
-            double addedCount = Math.Min(space, Math.Max(1.0, countWeight));
+            if (countWeight <= 0 || countWeight > space) return false;
+            double addedCount = countWeight;
             BagCount = Math.Min(MaxBagCapacity, BagCount + addedCount);
             PendingGold += goldValue;
 

@@ -1,0 +1,96 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aa1614e6dc3316a498acb4fd1ae63127, type: 3}
+  m_Name: Workshop
+  m_EditorClassIdentifier: Assembly-CSharp::Barnacle.Core.WorkshopCatalog
+  shellHealth: 4
+  gear:
+  - Name: Putty knife
+    Tag: Knife
+    Description: Pry off individual shells.
+    Price: 0
+    Upgrade: 65
+    Range: 3.6
+    Radius: 0.26
+    Interval: 0.26
+    Power: 0.8
+    Capacity: 0
+  - Name: Wide blade
+    Tag: Blade
+    Description: Strip a band of shells with each push.
+    Price: 1250
+    Upgrade: 330
+    Range: 4.4
+    Radius: 0.66
+    Interval: 0.22
+    Power: 4
+    Capacity: 0
+  - Name: Power brush
+    Tag: Brush
+    Description: Scour dense clusters at close range.
+    Price: 18000
+    Upgrade: 3500
+    Range: 5
+    Radius: 1.35
+    Interval: 0.14
+    Power: 12
+    Capacity: 0
+  - Name: Pressure jet
+    Tag: Jet
+    Description: Wash several layers off the hull at range.
+    Price: 140000
+    Upgrade: 24000
+    Range: 12
+    Radius: 2.6
+    Interval: 0.16
+    Power: 32
+    Capacity: 0
+  - Name: Deck washer
+    Tag: Wash
+    Description: Strip deep crust across a wide area.
+    Price: 3800000
+    Upgrade: 420000
+    Range: 24
+    Radius: 5.6
+    Interval: 0.24
+    Power: 112
+    Capacity: 0
+  - Name: Work glove
+    Tag: Glove
+    Description: Reach down and pick up loose shells.
+    Price: 0
+    Upgrade: 40
+    Range: 3.4
+    Radius: 0.65
+    Interval: 0.32
+    Power: 0
+    Capacity: 1
+  - Name: Scoop
+    Tag: Scoop
+    Description: Sweep a pile into your bag in one stroke.
+    Price: 620
+    Upgrade: 180
+    Range: 4.8
+    Radius: 1.5
+    Interval: 0.35
+    Power: 0
+    Capacity: 24
+  - Name: Suction hose
+    Tag: Hose
+    Description: Draw in distant piles while holding RMB.
+    Price: 28000
+    Upgrade: 4800
+    Range: 11
+    Radius: 2.9
+    Interval: 0.13
+    Power: 0
+    Capacity: 480

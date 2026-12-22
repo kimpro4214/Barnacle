@@ -47,31 +47,43 @@ namespace Barnacle.Core
         [Header("Worker Upgrades (Tuned for 10-Hour High-Volume Instant-Pop Curve)")]
         [SerializeField] private StatConfig[] statConfigs =
         {
-            new() { Type = DiverStatType.ScrapePower,   Name = "Grip & Leverage",  Effect = "x1.19 Scrape Damage",       BaseCost = 95,  GrowthRate = 1.68, MaxLevel = 36 },
-            new() { Type = DiverStatType.ScrapeRadius,  Name = "Sweep Width",      Effect = "+10% Scrape & Vacuum Area", BaseCost = 140, GrowthRate = 1.66, MaxLevel = 14 },
             new() { Type = DiverStatType.BagCapacity,   Name = "Collection Bag",   Effect = "x1.48 Max Bag Capacity",    BaseCost = 85,  GrowthRate = 1.48, MaxLevel = 24 },
             new() { Type = DiverStatType.WorkBoots,     Name = "Shipyard Boots",   Effect = "+9% Walk Speed & Jump",     BaseCost = 100, GrowthRate = 1.46, MaxLevel = 16 },
             new() { Type = DiverStatType.ScoopAndValue, Name = "Gold Appraisal",   Effect = "+22% Sell Value & Scoop",   BaseCost = 150, GrowthRate = 1.66, MaxLevel = 20 }
         };
 
-        [Header("5 Modeled Tools (Putty Knife -> Wide Putty -> Vacuum -> Hydro-Blaster -> Blast Launcher)")]
-        [SerializeField] private double[] toolCosts = { 0, 3200, 18000, 140000, 3800000 };
-        [SerializeField] private string[] toolNames =
+        private int[] _ranks;
+        public int CollectorIndex { get; private set; }
+        public int GearCount => WorkshopCatalog.Current.gear.Length;
+        public int Rank(int index) => _ranks[index];
+        public WorkshopCatalog.Gear Gear(int index, int extraRanks = 0) =>
+            WorkshopCatalog.Current.gear[index].AtRank(Math.Min(WorkshopCatalog.MaxRank, Rank(index) + extraRanks));
+
+        public double WorkshopCost(int index)
         {
-            "Putty Knife",
-            "Wide Putty Scraper",
-            "Barnacle Vacuum",
-            "Hydro-Jet Blaster",
-            "Blast Air Launcher"
-        };
-        [SerializeField] private string[] toolDescs =
+            var gear = WorkshopCatalog.Current.gear[index];
+            if (!IsToolUnlocked(index)) return gear.Price;
+            return Math.Round(gear.Upgrade * Math.Pow(1.85, Rank(index)));
+        }
+
+        public bool EquipCollector(int index)
         {
-            "Precision steel putty blade ('껌칼') — hard early manual scraping.",
-            "Broad steel hull scraper that cuts wider crusty swaths.",
-            "Dedicated vacuum suction unit! Sweeps fallen floor piles rapidly.",
-            "High-pressure industrial blaster for huge freighter & whale crusts.",
-            "Launches pressurized air canisters that blast massive crusts & boost jumps!"
-        };
+            if (index < ToolCount || !IsToolUnlocked(index)) return false;
+            CollectorIndex = index;
+            return true;
+        }
+
+        public bool TryUpgradeGear(int index)
+        {
+            if (!IsToolUnlocked(index) || Rank(index) >= WorkshopCatalog.MaxRank) return false;
+            double cost = WorkshopCost(index);
+            if (Gold < cost) return false;
+            Gold -= cost;
+            _ranks[index]++;
+            pickupSystem?.PlayUpgradeSound();
+            OnUpgradesChanged?.Invoke();
+            return true;
+        }
 
         [Header("Zone Mastery Rewards (Unlocked ONLY by 100% Clearing Previous Zone!)")]
         [SerializeField] private string[] zoneMasteryRewardLabels =
@@ -122,7 +134,7 @@ namespace Barnacle.Core
         public event Action OnUpgradesChanged;
 
         public StatConfig[] StatConfigs => statConfigs;
-        public int ToolCount => toolCosts.Length;
+        public int ToolCount => WorkshopCatalog.Scrapers;
 
         // Permanent Mastery & Collectible Multipliers
         public float ZonePowerBonus => _zonesCleared[0] ? 1.25f : 1.0f;
@@ -134,21 +146,23 @@ namespace Barnacle.Core
         public float DrinkPermanentSpeedBonus => 1.0f + UniqueDrinksTasted * 0.05f;
 
         // Live Stats
-        public float DamageMultiplier => Mathf.Pow(1.19f, GetStatLevel(DiverStatType.ScrapePower)) * ZonePowerBonus;
-        public float RadiusMultiplier => 1f + GetStatLevel(DiverStatType.ScrapeRadius) * 0.10f;
         public double MaxBagCapacity => Math.Round(45.0 * Math.Pow(1.48, GetStatLevel(DiverStatType.BagCapacity)) * ZoneBagBonus);
         public float MoveSpeedMultiplier => (1f + GetStatLevel(DiverStatType.WorkBoots) * 0.09f) * ZoneSpeedBonus * DrinkPermanentSpeedBonus;
         public float JumpMultiplier => 1f + GetStatLevel(DiverStatType.WorkBoots) * 0.05f;
         public float GoldValueMultiplier => (1f + GetStatLevel(DiverStatType.ScoopAndValue) * 0.22f) * ZoneGoldBonus * FigurineGoldBonus;
-        public float PickupRadiusMultiplier => 1f + GetStatLevel(DiverStatType.ScoopAndValue) * 0.12f;
-        public float MagnetSpeedMultiplier => 1f + GetStatLevel(DiverStatType.ScoopAndValue) * 0.10f;
 
         public void WireReferences(BarnaclePickupSystem pickup) => pickupSystem = pickup;
 
         public void InitializeForTests()
         {
+            // Older scenes serialized two global tool bonuses. Only worker traits remain here.
+            statConfigs = Array.FindAll(statConfigs, s => s.Type != DiverStatType.ScrapePower && s.Type != DiverStatType.ScrapeRadius);
+            for (int i = 0; i < statConfigs.Length; i++)
+                if (statConfigs[i].Type == DiverStatType.ScoopAndValue) statConfigs[i].Effect = "+22% base sell value";
             _statLevels = new int[Enum.GetValues(typeof(DiverStatType)).Length];
-            _toolsUnlocked = new bool[toolCosts.Length];
+            _toolsUnlocked = new bool[GearCount];
+            _ranks = new int[GearCount];
+            _toolsUnlocked[CollectorIndex = ToolCount] = true;
             _toolsUnlocked[0] = true;
             _zonesCleared = new bool[MaxZones];
             _botsPerZoneRole = new int[MaxZones, 3];
@@ -304,7 +318,6 @@ namespace Barnacle.Core
             _statLevels[(int)statConfigs[i].Type]++;
             if (pickupSystem != null)
             {
-                pickupSystem.SetMagnetMultipliers(PickupRadiusMultiplier, MagnetSpeedMultiplier);
                 pickupSystem.PlayUpgradeSound();
             }
             OnUpgradesChanged?.Invoke();
@@ -313,19 +326,20 @@ namespace Barnacle.Core
 
         // --- Tool Unlocks ---
         public bool IsToolUnlocked(int i) => i >= 0 && i < _toolsUnlocked.Length && _toolsUnlocked[i];
-        public double GetToolCost(int i) => toolCosts[i];
-        public string GetToolName(int i) => toolNames[i];
-        public string GetToolDesc(int i) => toolDescs[i];
+        public double GetToolCost(int i) => WorkshopCatalog.Current.gear[i].Price;
+        public string GetToolName(int i) => WorkshopCatalog.Current.gear[i].Name;
+        public string GetToolDesc(int i) => WorkshopCatalog.Current.gear[i].Description;
 
         public bool TryUnlockTool(int i)
         {
-            if (IsToolUnlocked(i)) return false;
-            double cost = toolCosts[i];
+            if (i < 0 || i >= GearCount || IsToolUnlocked(i)) return false;
+            double cost = GetToolCost(i);
             if (Gold < cost) return false;
             Gold -= cost;
             _toolsUnlocked[i] = true;
             if (pickupSystem != null) pickupSystem.PlayUpgradeSound();
-            OnToolUnlocked?.Invoke(i);
+            if (i < ToolCount) OnToolUnlocked?.Invoke(i);
+            else EquipCollector(i);
             OnUpgradesChanged?.Invoke();
             return true;
         }
@@ -379,8 +393,8 @@ namespace Barnacle.Core
 
         public bool HasAffordableTool()
         {
-            for (int i = 0; i < toolCosts.Length; i++)
-                if (!IsToolUnlocked(i) && Gold >= toolCosts[i]) return true;
+            for (int i = 0; i < GearCount; i++)
+                if (Rank(i) < WorkshopCatalog.MaxRank && Gold >= WorkshopCost(i)) return true;
             return false;
         }
 
