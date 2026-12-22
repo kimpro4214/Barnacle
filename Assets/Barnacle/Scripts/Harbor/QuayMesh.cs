@@ -33,6 +33,33 @@ namespace Barnacle.Harbor
             Face(a, a+h, d+h, d, color);
         }
 
+        private void Bollard(float x, float z, Color steel, Color cap)
+        {
+            // Faceted mooring post with a mounting flange and overhanging cap.
+            (float y, float radius)[] rings =
+            {
+                (-1.4f,.25f), (.03f,.25f), (.03f,.39f), (.12f,.39f),
+                (.16f,.24f), (.47f,.20f), (.52f,.32f), (.64f,.32f), (.68f,.29f)
+            };
+            const int sides = 10;
+            for (int ring = 0; ring < rings.Length - 1; ring++)
+            {
+                var bottom = rings[ring];
+                var top = rings[ring + 1];
+                Color paint = ring >= 5 ? cap : steel;
+                for (int i = 0; i < sides; i++)
+                {
+                    float a = i * Mathf.PI * 2 / sides;
+                    float b = (i + 1) * Mathf.PI * 2 / sides;
+                    Vector3 Point(float angle, (float y, float radius) section) =>
+                        new(x + Mathf.Cos(angle)*section.radius, section.y, z + Mathf.Sin(angle)*section.radius);
+                    Face(Point(b,bottom),Point(a,bottom),Point(a,top),Point(b,top),paint);
+                    if (ring == rings.Length - 2)
+                        Face(new Vector3(x,top.y,z),Point(b,top),Point(a,top),new Vector3(x,top.y,z),cap);
+                }
+            }
+        }
+
         public Mesh Build(int zone, float edge, float hullLength, float keel)
         {
             Color navy = new(.035f,.115f,.17f);
@@ -58,8 +85,7 @@ namespace Barnacle.Harbor
                 {
                     Beam(13*side,.024f,z,.14f,.008f,1.65f,white);
                     Beam(18.8f*side,.03f,z,.31f,.01f,1.6f,navy);
-                    Beam(19*side,-1.4f,z,.55f,2,.64f,navy);
-                    Beam(19*side,.55f,z,.62f,.12f,.71f,yellow);
+                    Bollard(19*side,z,navy,yellow);
                 }
             }
 

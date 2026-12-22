@@ -82,10 +82,11 @@ Shader "Barnacle/ProductionInstancedURP"
                 half ndotl = saturate(dot(n, mainLight.direction));
 
                 half litBand = smoothstep(0.06h, 0.52h, ndotl);
-                half3 lighting = lerp(_ShadowTint.rgb * _AmbientStrength + half3(0.20h, 0.30h, 0.34h), mainLight.color * 1.18h, litBand);
+                half3 sun = mainLight.color / max(1.0h, max(mainLight.color.r,max(mainLight.color.g,mainLight.color.b)));
+                half3 lighting = lerp(_ShadowTint.rgb * _AmbientStrength + half3(0.20h, 0.26h, 0.28h), sun * 1.06h, litBand);
 
                 half3 color = albedo * lighting;
-                color += albedo * (instColor.a * 0.62h);
+                color += albedo * (instColor.a * 0.35h);
 
                 color = MixFog(color, IN.fogFactor);
                 return half4(color, 1.0h);

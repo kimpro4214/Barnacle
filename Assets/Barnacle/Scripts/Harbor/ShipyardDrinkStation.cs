@@ -27,6 +27,7 @@ namespace Barnacle.Harbor
         [SerializeField] private Transform jugVisual;
 
         private bool _tastedOnce;
+        private GameObject _model;
 
         public string DrinkName => drinkName;
         public bool IsPlayerInRange { get; private set; }
@@ -50,18 +51,23 @@ namespace Barnacle.Harbor
 
         private void Start()
         {
-            if (jugVisual == null) return;
+            bool water = drinkName == "Cold Spring Water";
+            _model = HarborPropModel.Replace(transform, water ? HarborPropModel.Kind.Water : HarborPropModel.Kind.Vending);
+            if (_model == null) return;
+            _model.transform.localRotation = Quaternion.Euler(0, 90, 0);
             var label = new GameObject("Refill sign").AddComponent<TextMesh>();
-            label.transform.SetParent(jugVisual, false);
-            label.transform.localPosition = Vector3.up * 2.1f;
-            label.transform.localRotation = Quaternion.Euler(0,180,0);
-            label.text = "REFILL";
+            label.transform.SetParent(_model.transform, false);
+            label.transform.localPosition = new Vector3(0, 1.73f, .384f);
+            label.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            label.text = water ? "WATER" : "DRINKS";
             label.anchor = TextAnchor.MiddleCenter;
             label.fontSize = 52;
-            label.characterSize = .047f;
+            label.characterSize = .023f;
             label.fontStyle = FontStyle.Bold;
             label.color = new Color(.025f,.16f,.23f);
         }
+
+        private void OnDestroy() => HarborPropModel.Release(_model);
 
         private void Update()
         {

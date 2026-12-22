@@ -36,10 +36,13 @@ namespace Barnacle.Harbor
             public double CargoItems;
             public double CargoRawGold;
             public float ActionCooldown;
+            public Vector3 Depot;
+            public LineRenderer WorkBeam;
         }
 
         private readonly List<BotAgent> _bots = new(96);
         private readonly List<ScrapedBarnacleDrop> _botDropBuffer = new(32);
+        private Barnacle.Player.HarborToolController _toolController;
 
         public void WireReferences(
             BarnacleClusterField field,
@@ -63,12 +66,14 @@ namespace Barnacle.Harbor
 
         private void Start()
         {
+            _toolController = FindAnyObjectByType<Barnacle.Player.HarborToolController>();
             if (economy != null) economy.OnBotPurchased += HandleBotPurchased;
         }
 
         private void OnDestroy()
         {
             if (economy != null) economy.OnBotPurchased -= HandleBotPurchased;
+            if (_beamMaterial != null) Destroy(_beamMaterial);
         }
 
         private void HandleBotPurchased(int zoneIndex, AutomationBotRole role)
@@ -81,6 +86,7 @@ namespace Barnacle.Harbor
             go.transform.SetParent(transform, false);
             go.transform.position = spawnPos;
 
+            var beam = role == AutomationBotRole.Seller ? null : CreateWorkBeam(go.transform,role);
             _bots.Add(new BotAgent
             {
                 Transform = go.transform,
@@ -88,7 +94,9 @@ namespace Barnacle.Harbor
                 Role = role,
                 TargetPos = spawnPos,
                 HasTarget = false,
-                ActionCooldown = Random.Range(0.1f, 0.4f)
+                ActionCooldown = Random.Range(0.1f, 0.4f),
+                Depot = spawnPos,
+                WorkBeam = beam
             });
         }
 
@@ -119,6 +127,29 @@ namespace Barnacle.Harbor
             return root;
         }
 
+        private Material _beamMaterial;
+
+        private LineRenderer CreateWorkBeam(Transform parent, AutomationBotRole role)
+        {
+            if (_beamMaterial == null)
+            {
+                var beamShader = Resources.Load<Shader>("MaritimeParticleAlpha") ??
+                                 Shader.Find("Barnacle/MaritimeParticleAlpha") ??
+                                 Resources.Load<Shader>("MaritimeVertexLit") ??
+                                 Shader.Find("Universal Render Pipeline/Lit");
+                _beamMaterial = new Material(beamShader);
+            }
+            var beam=new GameObject("Robot working stream").AddComponent<LineRenderer>();
+            beam.transform.SetParent(parent,false);
+            beam.sharedMaterial=_beamMaterial;
+            beam.positionCount=2;
+            beam.startWidth=.025f; beam.endWidth=.07f;
+            beam.startColor=role==AutomationBotRole.Scraper?new Color(1f,.60f,.17f):new Color(.20f,.82f,1f);
+            beam.endColor=beam.startColor;
+            beam.enabled=false;
+            return beam;
+        }
+
         private void Update()
         {
             if (_bots.Count == 0 || barnacleField == null || pickupSystem == null || economy == null) return;
@@ -130,6 +161,7 @@ namespace Barnacle.Harbor
                 BotAgent bot = _bots[i];
                 if (bot.Transform == null) continue;
                 bot.ActionCooldown -= dt;
+                if (bot.WorkBeam!=null && bot.ActionCooldown<=0) bot.WorkBeam.enabled=false;
 
                 if (bot.Role == AutomationBotRole.Scraper) UpdateScraperBot(bot, dt, speedBonus);
                 else if (bot.Role == AutomationBotRole.Collector) UpdateCollectorBot(bot, dt, speedBonus);
@@ -142,6 +174,7 @@ namespace Barnacle.Harbor
         {
             if (!bot.HasTarget)
             {
+                if (bot.ActionCooldown>0) return;
                 if (barnacleField.TryGetRandomAliveInBay(bot.ZoneIndex, out Vector3 targetPos, out Vector3 normal))
                 {
                     bot.TargetPos = targetPos + normal * 0.24f;
@@ -152,6 +185,7 @@ namespace Barnacle.Harbor
                     Vector3 center = bayDirector != null ? bayDirector.GetBayCenter(bot.ZoneIndex) : Vector3.zero;
                     float ang = Time.time * 0.8f + bot.ZoneIndex * 2f;
                     bot.TargetPos = center + new Vector3(Mathf.Cos(ang) * 7f, 3.5f, Mathf.Sin(ang) * 7f);
+                    bot.ActionCooldown=.35f;
                 }
             }
 
@@ -169,10 +203,14 @@ namespace Barnacle.Harbor
                 // High-volume crisp layer popping: Scraper bots 1-hit pop layers in their assigned zone!
                 float botDamage = WorkshopCatalog.Current.shellHealth;
                 float botRadius = .42f + bot.ZoneIndex * .14f;
-                int scraped = barnacleField.Scrape(bot.TargetPos, botRadius, botDamage, economy.MaxUnlockedBayIndex, _botDropBuffer, out bool pearl);
+                int scraped = barnacleField.Scrape(bot.TargetPos, botRadius, botDamage, economy.MaxUnlockedBayIndex, _botDropBuffer, out bool pearl, playerWork:false);
                 if (scraped > 0)
                 {
                     pickupSystem.SpawnScrapedDrops(_botDropBuffer, pearl, playAudio: false);
+                    ShowBeam(bot,bot.TargetPos);
+                    var cam = Camera.main;
+                    if (_toolController != null && cam != null && (bot.TargetPos - cam.transform.position).sqrMagnitude < 42f * 42f)
+                        _toolController.EmitBotScrapeBurst(_botDropBuffer, pearl);
                 }
                 else
                 {
@@ -184,7 +222,7 @@ namespace Barnacle.Harbor
         // 2. COLLECTOR BOT (Beacon_Drone): scoops fallen barnacles off floor & deposits into Zone Crate!
         private void UpdateCollectorBot(BotAgent bot, float dt, float speedBonus)
         {
-            Vector3 cratePos = bayDirector != null ? bayDirector.GetBaySellReceiver(bot.ZoneIndex) : Vector3.zero;
+            Vector3 cratePos = bot.CarryingCargo ? bot.Depot : bayDirector != null ? bayDirector.GetLocalSellReceiver(bot.ZoneIndex,bot.Transform.position) : Vector3.zero;
 
             if (bot.CarryingCargo)
             {
@@ -200,7 +238,7 @@ namespace Barnacle.Harbor
                 else
                 {
                     // Deposit into Zone Collection Crate (waiting for Seller Truck Bot or Player!)
-                    economy.DepositIntoZoneCrate(bot.ZoneIndex, bot.CargoItems, bot.CargoRawGold);
+                    economy.DepositIntoZoneCrate(bot.ZoneIndex,bot.CargoItems,bot.CargoRawGold,cratePos);
                     pickupSystem.EmitSellStream(bot.Transform.position, cratePos, 2, playCoinSfx: false);
                     bot.CarryingCargo = false;
                     bot.CargoItems = 0;
@@ -212,7 +250,7 @@ namespace Barnacle.Harbor
 
             if (!bot.HasTarget)
             {
-                if (pickupSystem.TryFindNearestFloatingPickup(bot.Transform.position, 2500f, out Vector3 dropPos, bot.ZoneIndex))
+                if (pickupSystem.TryFindNearestFloatingPickup(bot.Transform.position, 12000f, out Vector3 dropPos, bot.ZoneIndex))
                 {
                     bot.TargetPos = dropPos + Vector3.up * 0.65f;
                     bot.HasTarget = true;
@@ -235,22 +273,34 @@ namespace Barnacle.Harbor
             else if (bot.ActionCooldown <= 0f)
             {
                 bot.ActionCooldown = 0.35f / speedBonus;
-                int scooped = pickupSystem.CollectPickupsNearPoint(bot.Transform.position, 4.2f, 12, out double rawGold, out double items, out _);
+                double capacity=40*Mathf.Pow(2.2f,bot.ZoneIndex);
+                int scooped=pickupSystem.CollectPickupsNearPoint(bot.Transform.position,4.2f,12,out double rawGold,out double items,out Vector3 last,bot.ZoneIndex,capacity);
                 if (scooped > 0)
                 {
                     bot.CarryingCargo = true;
                     bot.CargoItems = items;
                     bot.CargoRawGold = rawGold;
+                    bot.Depot=bayDirector!=null?bayDirector.GetLocalSellReceiver(bot.ZoneIndex,last):cratePos;
+                    ShowBeam(bot,last);
                 }
                 bot.HasTarget = false;
             }
         }
 
+        private static void ShowBeam(BotAgent bot,Vector3 target)
+        {
+            if (bot.WorkBeam==null) return;
+            bot.WorkBeam.SetPosition(0,bot.Transform.position);
+            bot.WorkBeam.SetPosition(1,target);
+            bot.WorkBeam.enabled=true;
+        }
+
         // 3. SELLER TRUCK BOT (Drone_truck): drives from Zone Crate -> Main Shipyard Market & sells for Gold!
         private void UpdateSellerTruckBot(BotAgent bot, float dt, float speedBonus)
         {
-            Vector3 cratePos = bayDirector != null ? bayDirector.GetBaySellReceiver(bot.ZoneIndex) : Vector3.zero;
-            Vector3 marketPos = mainMarketSellPoint != null ? mainMarketSellPoint.position : new Vector3(-4.8f, 1.05f, -1.2f);
+            Vector3 cratePos=bot.CarryingCargo ? bot.Depot : economy.TryGetCrateDepot(bot.ZoneIndex,out var depot) ? depot :
+                bayDirector!=null ? bayDirector.GetLocalSellReceiver(bot.ZoneIndex,bot.Transform.position) : Vector3.zero;
+            Vector3 marketPos=cratePos+new Vector3(6,0,-3f);
             float groundY = 1.08f;
 
             Vector3 target = bot.CarryingCargo
@@ -263,7 +313,7 @@ namespace Barnacle.Harbor
             if (dist > 2.2f)
             {
                 Vector3 dir = to / dist;
-                Vector3 next = bot.Transform.position + dir * (11.0f * speedBonus * dt);
+                Vector3 next = bot.Transform.position + dir*Mathf.Min(dist,Mathf.Max(11f,dist*.4f)*speedBonus*dt);
                 next.y = groundY;
                 bot.Transform.position = next;
                 bot.Transform.rotation = Quaternion.Slerp(bot.Transform.rotation, Quaternion.LookRotation(dir, Vector3.up), 1f - Mathf.Exp(-8f * dt));
@@ -287,6 +337,7 @@ namespace Barnacle.Harbor
                         bot.CarryingCargo = true;
                         bot.CargoItems = items;
                         bot.CargoRawGold = rawGold;
+                        bot.Depot=cratePos;
                     }
                 }
             }

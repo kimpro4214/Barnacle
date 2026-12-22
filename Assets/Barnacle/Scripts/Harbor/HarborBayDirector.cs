@@ -44,11 +44,8 @@ namespace Barnacle.Harbor
             public float HullHalfWidth;
             public float HullDepth;
             public float HullHalfLength;
-            public int VisualBarnacleCount;
-            public int CrustLayers;
             public double CountWeightPerBarnacle;
             public double GoldPerBarnacle;
-            public float BarnacleHp;
             public float ScaleMin;
             public float ScaleMax;
             public double ClearBonusGold;
@@ -86,6 +83,8 @@ namespace Barnacle.Harbor
         [SerializeField] private HarborVitalsAndBag vitalsAndBag;
 
         private EastHarbor _east;
+        private HarborSecrets _secrets;
+        public string SecretPrompt => _secrets != null ? _secrets.Prompt : null;
         public bool CanSellEast => _east != null && _east.CanSell;
         public string WorkSite => _east?.Label;
         public int WorkSiteRemaining => _east?.LocalRemaining ?? -1;
@@ -146,10 +145,15 @@ namespace Barnacle.Harbor
             vitalsAndBag = vitals;
         }
 
+        private readonly System.Collections.Generic.List<GameObject> _yardRailings = new();
+        private readonly System.Collections.Generic.List<GameObject> _cargoLadderModels = new();
+        private const float CargoWidthScale = 1.35f, CargoLengthScale = 1.4f;
+
         private void Start()
         {
             if (bays == null || bays.Length == 0) return;
 
+            EnlargeCargoBerth();
             _activeVessels = new GameObject[bays.Length];
             _vesselMeshFilters = new MeshFilter[bays.Length];
             _vesselSkinnedRenderers = new SkinnedMeshRenderer[bays.Length];
@@ -170,6 +174,15 @@ namespace Barnacle.Harbor
             }
 
             _east = new EastHarbor(transform, bays, _activeVessels, _vesselMeshFilters, barnacleField);
+            _secrets=gameObject.AddComponent<HarborSecrets>();
+            _secrets.Initialize(barnacleField,economy,playerController,vitalsAndBag,this);
+            var progressDisplay=gameObject.AddComponent<HarborProgressDisplay>();
+            progressDisplay.Initialize(economy);
+            var slipway = GameObject.Find("Zone1_BoatyardSlipway");
+            if (slipway != null)
+                foreach (Transform child in slipway.transform)
+                    if (child.name.StartsWith("Z1FenceW_", System.StringComparison.Ordinal))
+                        _yardRailings.Add(HarborPropModel.Replace(child, HarborPropModel.Kind.Rail));
             UpdateBuoyBarriers();
             if (economy != null) economy.OnZoneClearedAndNextUnlocked += HandleZoneUnlocked;
 
@@ -182,6 +195,8 @@ namespace Barnacle.Harbor
         private void OnDestroy()
         {
             _east?.Dispose();
+            foreach(var ladder in _cargoLadderModels) HarborPropModel.Release(ladder);
+            foreach (var railing in _yardRailings) HarborPropModel.Release(railing);
             if (economy != null) economy.OnZoneClearedAndNextUnlocked -= HandleZoneUnlocked;
         }
 
@@ -234,6 +249,12 @@ namespace Barnacle.Harbor
                 : Vector3.zero;
         }
 
+        public Vector3 GetLocalSellReceiver(int zone,Vector3 position)
+        {
+            Vector3 fallback=GetBaySellReceiver(zone);
+            return _east != null ? _east.NearestReceiver(zone,position,fallback) : fallback;
+        }
+
         public bool TryGetClearedBayReadyForDeparture(out int bayIndex, out string vesselName)
         {
             bayIndex = -1;
@@ -262,8 +283,17 @@ namespace Barnacle.Harbor
             if (_isCutscenePlaying) return;
             if (TryGetClearedBayReadyForDeparture(out int bayIdx, out _))
             {
-                RefreshZoneBarnacleTide(bayIdx);
+                TryRespawnClearedBay(bayIdx);
             }
+        }
+
+        public bool TryRespawnClearedBay(int index)
+        {
+            if (_isCutscenePlaying || barnacleField == null || index < 0 || index >= BayCount ||
+                economy == null || index > economy.MaxUnlockedBayIndex || !barnacleField.GetBayStats(index).IsCleared)
+                return false;
+            RefreshZoneBarnacleTide(index);
+            return true;
         }
 
         private void RefreshZoneBarnacleTide(int bayIndex)
@@ -528,7 +558,7 @@ namespace Barnacle.Harbor
                     cruiseVis.name = "ModeledCruiseLinerVisual";
                     cruiseVis.transform.localPosition = new Vector3(0f, cfg.PrefabYOffset, 0f);
                     cruiseVis.transform.localRotation = Quaternion.identity;
-                    cruiseVis.transform.localScale = Vector3.one * cfg.PrefabScale;
+                    cruiseVis.transform.localScale = MainVesselScale(bayIndex)*cfg.PrefabScale;
                     foreach (var mf in cruiseVis.GetComponentsInChildren<MeshFilter>())
                     {
                         if (mf.sharedMesh != null && mf.gameObject.GetComponent<Collider>() == null)
@@ -551,7 +581,7 @@ namespace Barnacle.Harbor
                     visual.name = "ShipSuperstructure";
                     visual.transform.localPosition = new Vector3(0f, cfg.PrefabYOffset, 0f);
                     visual.transform.localRotation = Quaternion.identity;
-                    visual.transform.localScale = Vector3.one * cfg.PrefabScale;
+                    visual.transform.localScale = MainVesselScale(bayIndex)*cfg.PrefabScale;
                 }
 
                 Mesh hullMesh = VesselMeshGenerator.CreateUnderwaterHullMesh(cfg.HullHalfWidth, cfg.HullDepth, cfg.HullHalfLength, $"ShipHull_{bayIndex}");
@@ -580,9 +610,122 @@ namespace Barnacle.Harbor
                 }
             }
 
+            if (bayIndex == 2 || bayIndex == 3 || bayIndex == 5) BuildCargoAccess(root.transform,cfg,bayIndex);
             _activeVessels[bayIndex] = root;
             _vesselMeshFilters[bayIndex] = barnacleTargetMeshFilter;
             _vesselSkipTopCap[bayIndex] = skipTopCap;
+        }
+
+        private static Vector3 MainVesselScale(int zone) => zone switch
+        {
+            2 => new(CargoWidthScale,1,CargoLengthScale),
+            3 => new(1.22f,1,1.20f),
+            5 => new(1.18f,1,1.20f),
+            _ => Vector3.one
+        };
+
+        private void EnlargeCargoBerth()
+        {
+            string[] scaffolds={null,null,"Z3_ModeledScaffolding","Z4_ModeledScaffolding",null,"Z6_Cruise5DeckScaffolding"};
+            var pads=FindObjectsByType<ShipyardJumpPad>();
+            for(int zone=2;zone<bays.Length;zone++)
+            {
+                Vector3 scale=MainVesselScale(zone);
+                if(scale==Vector3.one) continue;
+                var config=bays[zone];
+                float originalHalfLength=config.HullHalfLength;
+                config.HullHalfWidth*=scale.x;
+                config.HullHalfLength*=scale.z;
+                bays[zone]=config;
+                var scaffold=GameObject.Find(scaffolds[zone]);
+                if(scaffold==null) continue;
+                Vector3 center=config.DockedPosition;
+                scaffold.transform.position=center+Vector3.Scale(scaffold.transform.position-center,scale);
+                scaffold.transform.localScale=Vector3.Scale(scaffold.transform.localScale,scale);
+                foreach(var pad in pads)
+                {
+                    Vector3 position=pad.transform.position;
+                    if(Mathf.Abs(position.z-center.z)<originalHalfLength+3)
+                        pad.transform.position=center+Vector3.Scale(position-center,scale);
+                }
+            }
+        }
+
+        private void BuildCargoAccess(Transform ship, BayConfig config,int zone)
+        {
+            var structure = ship.Find(zone==5 ? "ModeledCruiseLinerVisual" : "ShipSuperstructure");
+            if (structure == null) return;
+            Physics.SyncTransforms();
+            MeshCollider surface=null;
+            float largest=0;
+            foreach(var candidate in structure.GetComponentsInChildren<MeshCollider>())
+            {
+                var size=candidate.bounds.size;
+                float area=size.x*size.z;
+                if(area<=largest) continue;
+                largest=area;
+                surface=candidate;
+            }
+            if(surface==null) return;
+            Bounds bounds = surface.bounds;
+            // Search the cargo deck for a flat landing with room for the player's entire capsule.
+            Vector3 best = Vector3.zero;
+            bool found = false;
+            float bestScore = float.PositiveInfinity;
+            for (int z = -7; z <= 7; z++)
+            for (int x = -3; x <= 3; x++)
+            {
+                Vector3 origin = new(bounds.center.x + x*bounds.extents.x*.20f, bounds.max.y + 2,
+                    bounds.center.z + z*bounds.extents.z*.105f);
+                if (!surface.Raycast(new Ray(origin, Vector3.down), out var hit, bounds.size.y+4) || hit.normal.y < .90f) continue;
+                float score = hit.point.y + (bounds.max.x-hit.point.x)*.5f;
+                if (hit.point.y < ship.position.y || score >= bestScore) continue;
+                bool flat = true;
+                foreach (Vector3 offset in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
+                {
+                    Vector3 ray = origin + offset*.65f;
+                    if (!surface.Raycast(new Ray(ray, Vector3.down), out var edge, bounds.size.y+4) ||
+                        Mathf.Abs(edge.point.y-hit.point.y) > .15f || edge.normal.y < .9f)
+                    { flat = false; break; }
+                }
+                if (!flat) continue;
+                best = hit.point;
+                bestScore = score;
+                found = true;
+            }
+            if (!found)
+            {
+                Debug.LogWarning("Cargo ship has no safe boarding landing.");
+                return;
+            }
+            Vector3 top = ship.InverseTransformPoint(best);
+            Vector3 bottom = new(config.HullHalfWidth + 8.0f, 1.15f-ship.position.y, top.z);
+            _cargoLadderModels.Add(HarborPropModel.CreateBoardingLadder(ship,bottom,top));
+            var ground = new GameObject("Board cargo ship").transform;
+            ground.SetParent(ship, false);
+            ground.localPosition = bottom + Vector3.up*.95f;
+            ground.localRotation = Quaternion.Euler(0, 270, 0);
+            var deck = new GameObject("Leave cargo ship").transform;
+            deck.SetParent(ship, false);
+            deck.localPosition = top + Vector3.up*1.02f;
+            deck.localRotation = Quaternion.Euler(0, 90, 0);
+            ground.gameObject.AddComponent<DockLadderTrigger>().WireReferences(deck, playerController, economy, zone, "Board cargo ship");
+            deck.gameObject.AddComponent<DockLadderTrigger>().WireReferences(ground, playerController, economy, zone, "Return to quay");
+            AddBoardingSign(ground, "BOARD [E]", -90);
+            AddBoardingSign(deck, "EXIT [E]", 90);
+        }
+
+        private static void AddBoardingSign(Transform parent, string title, float yaw)
+        {
+            var sign = new GameObject(title).AddComponent<TextMesh>();
+            sign.transform.SetParent(parent, false);
+            sign.transform.localPosition = Vector3.up*.60f;
+            sign.transform.rotation = Quaternion.Euler(0,yaw,0);
+            sign.text = title;
+            sign.fontSize = 44;
+            sign.characterSize = .034f;
+            sign.anchor = TextAnchor.MiddleCenter;
+            sign.color = new Color(1f,.85f,.38f);
         }
 
         private static void BuildWhaleAccess(SkinnedMeshRenderer whale)

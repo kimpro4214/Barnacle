@@ -19,29 +19,27 @@ namespace Barnacle.Player
         private readonly Transform _brush;
         private readonly LineRenderer[] _spray = new LineRenderer[5];
         private readonly AudioSource _motor;
+        private readonly AudioClip[] _motorLoops = new AudioClip[8];
+        private float _workRadius = 1f, _workRate = 1f;
         private Vector3 _target;
         private int _shown;
 
         public WorkToolView(Transform pivot)
         {
-            _material = new Material(Shader.Find("Universal Render Pipeline/Particles/Lit"));
+            var shader = Resources.Load<Shader>("MaritimeVertexLit") ??
+                         Shader.Find("Barnacle/MaritimeVertexLit") ??
+                         Shader.Find("Universal Render Pipeline/Lit");
+            _material = new Material(shader);
             _owned.Add(_material);
             _motor = pivot.gameObject.AddComponent<AudioSource>();
             _motor.playOnAwake = false;
             _motor.loop = true;
             _motor.volume = .13f;
-            var samples = new float[22050];
-            var rng = new System.Random(112);
-            float smooth = 0;
-            for (int j = 0; j < samples.Length; j++)
+            foreach (int tier in new[] {2,3,4,7})
             {
-                smooth = .6f * smooth + .4f * ((float)rng.NextDouble() * 2 - 1);
-                samples[j] = smooth + .15f * Mathf.Sin(j * Mathf.PI * 2 * 96 / samples.Length);
+                _motorLoops[tier] = CreateMotorLoop(tier);
+                _owned.Add(_motorLoops[tier]);
             }
-            var loop = AudioClip.Create("Pump", samples.Length,1,22050,false);
-            loop.SetData(samples,0);
-            _motor.clip = loop;
-            _owned.Add(loop);
             for (int j = 0; j < _spray.Length; j++)
             {
                 var line = new GameObject("Pressure jet").AddComponent<LineRenderer>();
@@ -157,9 +155,48 @@ namespace Barnacle.Player
             _colors.Clear();
         }
 
+        public Transform Model(int index) => _models[index];
+
+        private static AudioClip CreateMotorLoop(int tier)
+        {
+            const int rate = 22050;
+            var samples = new float[rate];
+            var rng = new System.Random(112+tier*17);
+            float low=0, previous=0;
+            for(int i=0;i<samples.Length;i++)
+            {
+                float t=i/(float)rate;
+                float noise=(float)rng.NextDouble()*2-1;
+                low=.93f*low+.07f*noise;
+                float hiss=noise-previous;
+                previous=noise;
+                float frequency=tier==2 ? 180 : tier==3 ? 72 : tier==4 ? 48 : 110;
+                float motor=Mathf.Sin(t*Mathf.PI*2*frequency)+.28f*Mathf.Sin(t*Mathf.PI*4*frequency);
+                samples[i] = tier switch
+                {
+                    2 => .26f*motor+.26f*low+.12f*hiss*Mathf.Abs(Mathf.Sin(t*Mathf.PI*160)),
+                    3 => .14f*motor+.32f*hiss+.15f*low,
+                    4 => .36f*motor+.24f*low+.13f*hiss,
+                    _ => .25f*motor+.34f*low+.15f*hiss
+                };
+                samples[i]*=Mathf.Clamp01(Mathf.Min(i,rate-1-i)/80f);
+            }
+            var clip=AudioClip.Create("Workshop motor "+tier,rate,1,rate,false);
+            clip.SetData(samples,0);
+            return clip;
+        }
+
+        public void SetPerformance(float radius,float rate)
+        {
+            _workRadius=radius;
+            _workRate=rate;
+        }
+
         public void Show(int index)
         {
+            if (_shown != index && _motor.isPlaying) _motor.Stop();
             _shown = index;
+            _motor.clip = _motorLoops[index];
             for (int i = 2; i < _models.Length; i++) _models[i].gameObject.SetActive(index == i);
         }
 
@@ -167,11 +204,11 @@ namespace Barnacle.Player
 
         public void Animate(bool working, float dt)
         {
-            if (working && _shown == 2) _brush.Rotate(0, 0, 980 * dt);
+            if (working && _shown == 2) _brush.Rotate(0,0,Mathf.Clamp(_workRate*140,720,2200)*dt);
             bool spray = working && (_shown == 3 || _shown == 4);
             bool powered = spray || working && _shown == 2 || _shown == 7;
-            _motor.pitch = _shown switch { 2 => .64f, 3 => 1.55f, 4 => 1.16f, _ => .82f };
-            if (powered && !_motor.isPlaying) _motor.Play();
+            _motor.pitch = Mathf.Clamp(.85f + _workRate*.035f,.90f,1.4f);
+            if (powered && !_motor.isPlaying && _motor.clip != null) _motor.Play();
             if (!powered && _motor.isPlaying) _motor.Stop();
             for (int j = 0; j < _spray.Length; j++)
             {
@@ -179,9 +216,11 @@ namespace Barnacle.Player
                 line.enabled = spray;
                 if (!spray) continue;
                 var nozzle = _models[_shown];
-                float lane = (j - 2) * (_shown == 3 ? .12f : 1);
+                float lane = (j - 2) * (_shown == 3 ? .18f : .55f);
                 Vector3 origin = nozzle.TransformPoint(lane * 7, 0, 38);
-                Vector3 end = _target + nozzle.right * lane * .44f;
+                Vector3 end = _target + nozzle.right * (j-2)*Mathf.Clamp(_workRadius*.30f,.15f,4f);
+                line.startWidth = _shown == 4 ? .035f : .012f;
+                line.endWidth = _shown == 4 ? .12f : .055f;
                 line.SetPosition(0,origin);
                 line.SetPosition(1,(origin+end)*.5f + Vector3.up * (.026f * Mathf.Sin(Time.time * 96 + j)));
                 line.SetPosition(2,end);

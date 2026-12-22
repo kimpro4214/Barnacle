@@ -50,7 +50,7 @@ namespace Barnacle.Harbor
 
             if (!IsPlayerInRange) return;
             Keyboard kb = Keyboard.current;
-            if (kb != null && kb.eKey.wasPressedThisFrame)
+            if (kb != null && kb.eKey.wasPressedThisFrame && !HarborSecrets.ClaimsUse())
             {
                 economy.SetShopOpen(true);
             }

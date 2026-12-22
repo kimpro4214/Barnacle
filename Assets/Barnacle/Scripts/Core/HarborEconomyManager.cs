@@ -52,19 +52,38 @@ namespace Barnacle.Core
             new() { Type = DiverStatType.ScoopAndValue, Name = "Gold Appraisal",   Effect = "+22% Sell Value & Scoop",   BaseCost = 150, GrowthRate = 1.66, MaxLevel = 20 }
         };
 
-        private int[] _ranks;
+        private int[,] _ranks;
         public int CollectorIndex { get; private set; }
         public int GearCount => WorkshopCatalog.Current.gear.Length;
-        public int Rank(int index) => _ranks[index];
-        public WorkshopCatalog.Gear Gear(int index, int extraRanks = 0) =>
-            WorkshopCatalog.Current.gear[index].AtRank(Math.Min(WorkshopCatalog.MaxRank, Rank(index) + extraRanks));
-
-        public double WorkshopCost(int index)
+        public int Rank(int index, WorkshopCatalog.GearStat stat) => _ranks[index, (int)stat];
+        public WorkshopCatalog.Gear Gear(int index, WorkshopCatalog.GearStat? preview = null)
         {
-            var gear = WorkshopCatalog.Current.gear[index];
-            if (!IsToolUnlocked(index)) return gear.Price;
-            return Math.Round(gear.Upgrade * Math.Pow(1.85, Rank(index)));
+            var catalog = WorkshopCatalog.Current;
+            var gear = catalog.gear[index];
+            for (int i = 0; i < WorkshopCatalog.StatCount; i++)
+            {
+                var stat = (WorkshopCatalog.GearStat)i;
+                var config = catalog.UpgradeFor(index, stat);
+                int rank = Math.Min(config.MaxLevel, Rank(index, stat) + (preview == stat ? 1 : 0));
+                gear = gear.Apply(stat, rank, config.Growth);
+            }
+            if(index >= ToolCount) gear.Range *= 1f+RecoveredModules*.08f;
+            return gear;
         }
+
+        public double WorkshopCost(int index, WorkshopCatalog.GearStat stat)
+        {
+            var catalog = WorkshopCatalog.Current;
+            var config = catalog.UpgradeFor(index, stat);
+            return Math.Max(1, Math.Round(catalog.gear[index].Upgrade * config.CostShare *
+                Math.Pow(config.CostGrowth, Rank(index, stat))));
+        }
+
+        public bool IsGearStatMaxed(int index, WorkshopCatalog.GearStat stat) =>
+            Rank(index, stat) >= WorkshopCatalog.Current.UpgradeFor(index, stat).MaxLevel;
+
+        public bool CanUpgradeGear(int index, WorkshopCatalog.GearStat stat) =>
+            IsToolUnlocked(index) && !IsGearStatMaxed(index, stat) && Gold >= WorkshopCost(index, stat);
 
         public bool EquipCollector(int index)
         {
@@ -73,13 +92,11 @@ namespace Barnacle.Core
             return true;
         }
 
-        public bool TryUpgradeGear(int index)
+        public bool TryUpgradeGear(int index, WorkshopCatalog.GearStat stat)
         {
-            if (!IsToolUnlocked(index) || Rank(index) >= WorkshopCatalog.MaxRank) return false;
-            double cost = WorkshopCost(index);
-            if (Gold < cost) return false;
-            Gold -= cost;
-            _ranks[index]++;
+            if ((int)stat < 0 || (int)stat >= WorkshopCatalog.StatCount || !CanUpgradeGear(index, stat)) return false;
+            Gold -= WorkshopCost(index, stat);
+            _ranks[index, (int)stat]++;
             pickupSystem?.PlayUpgradeSound();
             OnUpgradesChanged?.Invoke();
             return true;
@@ -110,6 +127,8 @@ namespace Barnacle.Core
         private int[,] _botsPerZoneRole = new int[MaxZones, 3];
         private double[] _zoneCrateItems = new double[MaxZones];
         private double[] _zoneCrateRawGold = new double[MaxZones];
+        private readonly Vector3[] _crateDepots=new Vector3[MaxZones];
+        private readonly bool[] _hasCrateDepot=new bool[MaxZones];
 
         public double Gold { get; private set; }
         public double LifetimeGold { get; private set; }
@@ -119,6 +138,8 @@ namespace Barnacle.Core
         public int FigurinesFound { get; private set; }
         public int UniqueDrinksTasted { get; private set; }
         public int CrabsCaught { get; private set; }
+        private readonly bool[] _recoveredModules=new bool[MaxZones];
+        public int RecoveredModules { get; private set; }
         public bool IsGameCompleted => _zonesCleared[MaxZones - 1];
 
         public bool IsShopOpen { get; private set; }
@@ -161,11 +182,14 @@ namespace Barnacle.Core
                 if (statConfigs[i].Type == DiverStatType.ScoopAndValue) statConfigs[i].Effect = "+22% base sell value";
             _statLevels = new int[Enum.GetValues(typeof(DiverStatType)).Length];
             _toolsUnlocked = new bool[GearCount];
-            _ranks = new int[GearCount];
+            _ranks = new int[GearCount, WorkshopCatalog.StatCount];
             _toolsUnlocked[CollectorIndex = ToolCount] = true;
             _toolsUnlocked[0] = true;
             _zonesCleared = new bool[MaxZones];
             _botsPerZoneRole = new int[MaxZones, 3];
+            Array.Clear(_recoveredModules,0,_recoveredModules.Length);
+            Array.Clear(_hasCrateDepot,0,_hasCrateDepot.Length);
+            RecoveredModules=0;
             _zoneCrateItems = new double[MaxZones];
             _zoneCrateRawGold = new double[MaxZones];
             Gold = 0;
@@ -234,9 +258,20 @@ namespace Barnacle.Core
         public double GetZoneCrateItems(int zone) => _zoneCrateItems[Mathf.Clamp(zone, 0, MaxZones - 1)];
         public double GetZoneCrateRawGold(int zone) => _zoneCrateRawGold[Mathf.Clamp(zone, 0, MaxZones - 1)];
 
-        public void DepositIntoZoneCrate(int zone, double items, double rawGold)
+        public bool TryGetCrateDepot(int zone,out Vector3 depot)
+        {
+            depot=_crateDepots[zone];
+            return _hasCrateDepot[zone];
+        }
+
+        public void DepositIntoZoneCrate(int zone, double items, double rawGold, Vector3? depot = null)
         {
             if (zone < 0 || zone >= MaxZones) return;
+            if(depot.HasValue && (!_hasCrateDepot[zone] || _zoneCrateItems[zone]<=.01))
+            {
+                _crateDepots[zone]=depot.Value;
+                _hasCrateDepot[zone]=true;
+            }
             _zoneCrateItems[zone] += items;
             _zoneCrateRawGold[zone] += rawGold;
         }
@@ -253,6 +288,7 @@ namespace Barnacle.Core
                 takenRawGold = _zoneCrateRawGold[zone];
                 _zoneCrateItems[zone] = 0;
                 _zoneCrateRawGold[zone] = 0;
+                _hasCrateDepot[zone]=false;
             }
             else
             {
@@ -302,6 +338,17 @@ namespace Barnacle.Core
             AddBonusGoldFlat(bonusGold);
             if (pickupSystem != null) pickupSystem.PlayContractComplete();
             OnUpgradesChanged?.Invoke();
+        }
+
+        public bool RecoverSecretModule(int zone)
+        {
+            if(zone<0 || zone>=MaxZones || zone>MaxUnlockedBayIndex || _recoveredModules[zone]) return false;
+            _recoveredModules[zone]=true;
+            RecoveredModules++;
+            AddBonusGoldFlat(100*Math.Pow(5,zone));
+            pickupSystem?.PlayContractComplete();
+            OnUpgradesChanged?.Invoke();
+            return true;
         }
 
         // --- Stat Upgrades ---
@@ -394,7 +441,15 @@ namespace Barnacle.Core
         public bool HasAffordableTool()
         {
             for (int i = 0; i < GearCount; i++)
-                if (Rank(i) < WorkshopCatalog.MaxRank && Gold >= WorkshopCost(i)) return true;
+                {
+                    if (!IsToolUnlocked(i))
+                    {
+                        if (Gold >= GetToolCost(i)) return true;
+                        continue;
+                    }
+                    for (int j = 0; j < WorkshopCatalog.StatCount; j++)
+                        if (CanUpgradeGear(i, (WorkshopCatalog.GearStat)j)) return true;
+                }
             return false;
         }
 

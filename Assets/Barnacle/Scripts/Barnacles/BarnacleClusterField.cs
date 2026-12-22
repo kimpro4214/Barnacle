@@ -29,6 +29,7 @@ namespace Barnacle.Barnacles
         private struct BarnacleEntry
         {
             public int HostId;
+            public int RenderGroup;
             public int BayIndex;
             public Transform HostTransform;
             public Vector3 LocalPos;
@@ -36,6 +37,7 @@ namespace Barnacle.Barnacles
             public Quaternion LocalRot;
             public Vector3 WorldPos;
             public Vector3 WorldNormal;
+            public Quaternion WorldRot;
             public float BaseScale;
             public float Hp;
             public float MaxHp;
@@ -52,8 +54,8 @@ namespace Barnacle.Barnacles
         private class BayRenderChunk
         {
             public readonly List<int> EntryIndices = new(4096);
-            public Matrix4x4[] Matrices = new Matrix4x4[1024];
-            public Vector4[] Colors = new Vector4[1024];
+            public Matrix4x4[] Matrices = System.Array.Empty<Matrix4x4>();
+            public Vector4[] Colors = System.Array.Empty<Vector4>();
             public int AliveCount;
             public int Zone;
             public int Remaining;
@@ -61,23 +63,38 @@ namespace Barnacle.Barnacles
             public bool Dirty = true;
         }
 
-        private readonly List<BarnacleEntry> _entries = new(80000);
+        private readonly List<BarnacleEntry> _entries = new(160000);
+        private readonly Stack<int> _freeEntrySlots = new(65536);
         private readonly Dictionary<int, bool> _hostMovingFlags = new();
         private readonly Dictionary<int, BayHostStats> _bayStats = new();
         private readonly Dictionary<int, BayRenderChunk> _bayChunks = new();
+        private readonly Dictionary<(int, Vector3Int),int> _renderLookup = new();
+        private readonly List<BayRenderChunk> _renderGroups = new();
+        private readonly Stack<int> _freeRenderGroups = new(256);
         private readonly Dictionary<Vector3Int, List<int>> _chunks = new();
         private readonly List<int> _wobblingIndices = new(512);
 
         private readonly Matrix4x4[] _batchMatrices = new Matrix4x4[BatchSize];
         private readonly Vector4[] _batchColors = new Vector4[BatchSize];
-        private readonly int[] _pending = new int[Barnacle.Core.HarborEconomyManager.MaxZones];
+        private readonly int[] _pendingTotal = new int[Barnacle.Core.HarborEconomyManager.MaxZones];
+        private readonly int[] _pendingRemaining = new int[Barnacle.Core.HarborEconomyManager.MaxZones];
+        private readonly Dictionary<int, SurfaceRestoration> _restoration = new();
+        public event System.Action<int, Vector3, Vector3> OnShellPeeled;
+
+        public sealed class HostProgress
+        {
+            public struct Shell { public float Hp; public int Layers; }
+            public Shell[] Shells;
+            public int Total, Remaining;
+        }
         private readonly Plane[] _planes = new Plane[6];
         private int _aliveCount;
         private bool _anyHostMoving;
         private int _nextHostId = 1;
 
-        private Mesh _barnacleMesh;
+        private Mesh _barnacleMesh, _distantMesh;
         private Material _runtimeMaterial;
+        private Shader _restorationShader;
         private MaterialPropertyBlock _mpb;
         private RenderParams _renderParams;
         private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
@@ -103,6 +120,8 @@ namespace Barnacle.Barnacles
         private void Awake()
         {
             _barnacleMesh = BarnacleMeshGenerator.CreateLowPolyBarnacleMesh();
+            _distantMesh = BarnacleMeshGenerator.CreateLowPolyBarnacleMesh(true);
+            _restorationShader = Resources.Load<Shader>("HullRestorationOverlay");
             _mpb = new MaterialPropertyBlock();
 
             if (instancedMaterial != null)
@@ -128,18 +147,43 @@ namespace Barnacle.Barnacles
         public BayHostStats GetBayStats(int bayIndex)
         {
             _bayStats.TryGetValue(bayIndex, out var stats);
-            if ((uint)bayIndex >= _pending.Length) return stats;
-            int pending = _pending[bayIndex];
-            stats.VisualTotal += pending;
-            stats.VisualRemaining += pending;
-            stats.WeightedTotal += pending;
-            stats.WeightedRemaining += pending;
+            if ((uint)bayIndex >= _pendingTotal.Length) return stats;
+            stats.VisualTotal += _pendingTotal[bayIndex];
+            stats.VisualRemaining += _pendingRemaining[bayIndex];
+            stats.WeightedTotal += _pendingTotal[bayIndex];
+            stats.WeightedRemaining += _pendingRemaining[bayIndex];
             return stats;
         }
 
-        public void Reserve(int bayIndex, int count) => _pending[bayIndex] += count;
+        public void Reserve(int bayIndex, int count) => Reserve(bayIndex,count,count);
+        public void Reserve(int bayIndex, int total, int remaining)
+        {
+            _pendingTotal[bayIndex] += total;
+            _pendingRemaining[bayIndex] += remaining;
+        }
+
+        public HostProgress CaptureHostProgress(int hostId)
+        {
+            var progress = new HostProgress();
+            if (!_bayChunks.TryGetValue(hostId, out var hostChunk))
+            {
+                progress.Shells = System.Array.Empty<HostProgress.Shell>();
+                return progress;
+            }
+            var indices = hostChunk.EntryIndices;
+            var shells = new HostProgress.Shell[indices.Count];
+            for (int i = 0; i < indices.Count; i++)
+            {
+                var entry = _entries[indices[i]];
+                shells[i] = new HostProgress.Shell { Hp = entry.Hp, Layers = entry.LayersRemaining };
+                progress.Total += entry.MaxLayers;
+                progress.Remaining += entry.LayersRemaining;
+            }
+            progress.Shells = shells;
+            return progress;
+        }
         public int RemainingOnHost(int id) => _bayChunks.TryGetValue(id, out var chunk) ? chunk.Remaining : 0;
-        public bool HasPending(int zone) => _pending[zone] > 0;
+        public bool HasPending(int zone) => _pendingRemaining[zone] > 0;
         public bool NeedsBotSite(int zone) => HasPending(zone) &&
             (!_bayStats.TryGetValue(zone, out var stats) || stats.VisualRemaining == 0);
 
@@ -157,11 +201,69 @@ namespace Barnacle.Barnacles
         public void RemoveHost(int hostId)
         {
             _hostMovingFlags.Remove(hostId);
-            _entries.RemoveAll(entry => entry.HostId == hostId);
-            _wobblingIndices.Clear();
+            if (_restoration.Remove(hostId, out var surface)) surface.Dispose();
             RecalculateAnyMoving();
-            RebuildBayStats();
-            RebuildWorldPositionsAndChunks();
+
+            if (!_bayChunks.TryGetValue(hostId, out var hostChunk)) return;
+            _bayChunks.Remove(hostId);
+
+            int zone = hostChunk.Zone;
+            int remVisTotal = 0, remVisAlive = 0;
+            double remWeightTotal = 0, remWeightAlive = 0;
+            var indices = hostChunk.EntryIndices;
+
+            // Remove only this host's entries in O(hostCount) without rebuilding the rest of the harbor!
+            for (int i = indices.Count - 1; i >= 0; i--)
+            {
+                int idx = indices[i];
+                BarnacleEntry e = _entries[idx];
+                int maxL = Mathf.Max(1, e.MaxLayers);
+                remVisTotal += maxL;
+                remWeightTotal += e.CountWeight * maxL;
+                if (e.Alive && e.LayersRemaining > 0)
+                {
+                    remVisAlive += e.LayersRemaining;
+                    remWeightAlive += e.CountWeight * e.LayersRemaining;
+                    _aliveCount = Mathf.Max(0, _aliveCount - 1);
+                }
+
+                if (_chunks.TryGetValue(WorldToCell(e.WorldPos), out var bucket))
+                    bucket.Remove(idx);
+
+                e.Alive = false;
+                e.LayersRemaining = 0;
+                e.WobbleTimer = 0f;
+                e.HostId = -1;
+                _entries[idx] = e;
+                _freeEntrySlots.Push(idx);
+            }
+
+            if (_bayStats.TryGetValue(zone, out var st))
+            {
+                st.VisualTotal = Mathf.Max(0, st.VisualTotal - remVisTotal);
+                st.VisualRemaining = Mathf.Max(0, st.VisualRemaining - remVisAlive);
+                st.WeightedTotal = System.Math.Max(0, st.WeightedTotal - remWeightTotal);
+                st.WeightedRemaining = System.Math.Max(0, st.WeightedRemaining - remWeightAlive);
+                _bayStats[zone] = st;
+            }
+
+            var keysToRemove = new List<(int, Vector3Int)>(64);
+            foreach (var kv in _renderLookup)
+            {
+                if (kv.Key.Item1 != hostId) continue;
+                keysToRemove.Add(kv.Key);
+                int gIdx = kv.Value;
+                var grp = _renderGroups[gIdx];
+                grp.EntryIndices.Clear();
+                grp.AliveCount = 0;
+                grp.Remaining = 0;
+                grp.Dirty = false;
+                _freeRenderGroups.Push(gIdx);
+            }
+            for (int i = 0; i < keysToRemove.Count; i++) _renderLookup.Remove(keysToRemove[i]);
+
+            for (int w = _wobblingIndices.Count - 1; w >= 0; w--)
+                if (!_entries[_wobblingIndices[w]].Alive) _wobblingIndices.RemoveAt(w);
         }
 
         /// <summary>
@@ -225,7 +327,7 @@ namespace Barnacle.Barnacles
             int seed,
             bool skipUpwardTopCap = true,
             bool startMoving = false,
-            int crustLayers = 1)
+            int crustLayers = 1, HostProgress progress = null)
         {
             if (meshFilter == null || meshFilter.sharedMesh == null) return -1;
 
@@ -250,7 +352,7 @@ namespace Barnacle.Barnacles
                 Vector3 v2 = verts[tris[i + 2]];
 
                 Vector3 cross = Vector3.Cross(v1 - v0, v2 - v0);
-                float area = cross.magnitude * 0.5f;
+                float area = Vector3.Cross(Vector3.Scale(v1-v0,host.lossyScale),Vector3.Scale(v2-v0,host.lossyScale)).magnitude*.5f;
                 if (area < 0.0005f) continue;
 
                 Vector3 n = cross.normalized;
@@ -264,14 +366,35 @@ namespace Barnacle.Barnacles
             }
 
             if (validTris.Count == 0 || totalArea <= 0f) return hostId;
+            if(bayIndex>=2)
+            {
+                float densityScale=.95f*Mathf.Sqrt(totalArea/Mathf.Max(1,visualCount));
+                scaleMax=Mathf.Min(scaleMax,densityScale*1.22f);
+                scaleMin=Mathf.Min(scaleMin,densityScale*.76f);
+            }
 
+            SurfaceRestoration surface = null;
+            if (Application.isPlaying)
+            {
+                if (_restorationShader == null) _restorationShader = Resources.Load<Shader>("HullRestorationOverlay");
+                if (_restorationShader != null)
+                {
+                    surface = new SurfaceRestoration(meshFilter, transform, visualCount, _restorationShader);
+                    _restoration.Add(hostId, surface);
+                }
+            }
             var rng = new System.Random(seed);
             Color[] palette = BayPalettes[Mathf.Clamp(bayIndex, 0, BayPalettes.Length - 1)];
 
             // ULTRA-DENSE EDGE-TO-EDGE COBBLESTONE CARPET PACKING ("자글자글하게 빈틈없는 따개비 이불")!
-            // Distribute clusters smoothly across EVERY triangle proportional to surface area with subtle
-            // organic density waves so the entire lower hull & keel are densely blanketed shoulder-to-shoulder!
-            int first = _entries.Count;
+            // Single-pass world transform + chunk registration using cached Matrix4x4 & free-slot reuse (zero frame spikes!).
+            Matrix4x4 hostL2W = host.localToWorldMatrix;
+            Quaternion hostRot = host.rotation;
+            var hostChunk = new BayRenderChunk { Zone = bayIndex };
+            bool hasHostBounds = false;
+            _bayChunks[hostId] = hostChunk;
+            _bayStats.TryGetValue(bayIndex, out var bayStat);
+
             int totalSpawned = 0;
             for (int s = 0; s < validTris.Count && totalSpawned < visualCount; s++)
             {
@@ -281,22 +404,25 @@ namespace Barnacle.Barnacles
                 Vector3 v2 = verts[tris[tIdx + 2]];
 
                 Vector3 cross = Vector3.Cross(v1 - v0, v2 - v0);
-                float area = cross.magnitude * 0.5f;
+                float area=Vector3.Cross(Vector3.Scale(v1-v0,host.lossyScale),Vector3.Scale(v2-v0,host.lossyScale)).magnitude*.5f;
                 float expected = (area / totalArea) * visualCount;
                 int countForTri = Mathf.FloorToInt(expected) + ((float)rng.NextDouble() < (expected - Mathf.Floor(expected)) ? 1 : 0);
                 if (s == validTris.Count - 1) countForTri = Mathf.Max(countForTri, visualCount - totalSpawned);
+                if (countForTri <= 0) continue;
 
                 Vector3 triNormal = cross.normalized;
+                Vector3 triCenter = (v0 + v1 + v2) * (1f / 3f);
+                if (Vector3.Dot(triNormal, triCenter - boundsCenter) < 0f) triNormal = -triNormal;
+                Quaternion triBaseRot = Quaternion.FromToRotation(Vector3.up, triNormal);
+                Vector3 worldNormal = hostL2W.MultiplyVector(triNormal).normalized;
+
                 for (int k = 0; k < countForTri && totalSpawned < visualCount; k++)
                 {
                     float r1 = (float)rng.NextDouble();
                     float r2 = (float)rng.NextDouble();
                     if (r1 + r2 > 1f) { r1 = 1f - r1; r2 = 1f - r2; }
 
-                    Vector3 localPos = v0 + r1 * (v1 - v0) + r2 * (v2 - v0);
-                    Vector3 localNormal = triNormal;
-                    if (Vector3.Dot(localNormal, localPos - boundsCenter) < 0f) localNormal = -localNormal;
-                    localPos += localNormal * 0.006f;
+                    Vector3 localPos = v0 + r1 * (v1 - v0) + r2 * (v2 - v0) + triNormal * 0.006f;
 
                     bool isPearl = rng.NextDouble() < 0.035;
                     double sizeRoll = rng.NextDouble();
@@ -306,39 +432,126 @@ namespace Barnacle.Barnacles
                     else if (sizeRoll < 0.80) scale = Mathf.Lerp(scaleMin, scaleMax * 0.96f, (float)rng.NextDouble());
                     else scale = Mathf.Lerp(scaleMax * 0.95f, scaleMax * 1.15f, (float)rng.NextDouble());
 
-                    Quaternion localRot = Quaternion.Normalize(
-                        Quaternion.AngleAxis((float)rng.NextDouble() * 360f, localNormal) *
-                        Quaternion.FromToRotation(Vector3.up, localNormal));
+                    float halfRad = (float)rng.NextDouble() * Mathf.PI;
+                    Quaternion spinY = new Quaternion(0f, Mathf.Sin(halfRad), 0f, Mathf.Cos(halfRad));
+                    Quaternion localRot = triBaseRot * spinY;
 
                     Vector4 col = isPearl ? PearlColor : TintJitter(palette[rng.Next(palette.Length)], rng);
                     float hp = baseHp;
                     int layers = Mathf.Max(1, crustLayers);
+                    int remaining = layers;
+                    if (progress != null && totalSpawned < progress.Shells.Length)
+                    {
+                        var saved = progress.Shells[totalSpawned];
+                        hp = saved.Hp;
+                        remaining = saved.Layers;
+                    }
+                    surface?.Register(localPos, triNormal, layers, remaining);
 
-                    _entries.Add(new BarnacleEntry
+                    Vector3 worldPos = hostL2W.MultiplyPoint3x4(localPos);
+                    Quaternion worldRot = hostRot * localRot;
+                    bool alive = remaining > 0;
+                    double cWeight = isPearl ? countWeightPerBarnacle * 5 : countWeightPerBarnacle;
+
+                    int entryIdx;
+                    if (_freeEntrySlots.Count > 0)
+                    {
+                        entryIdx = _freeEntrySlots.Pop();
+                    }
+                    else
+                    {
+                        entryIdx = _entries.Count;
+                        _entries.Add(default);
+                    }
+
+                    bayStat.VisualTotal += layers;
+                    bayStat.WeightedTotal += cWeight * layers;
+
+                    int renderGroupIdx = 0;
+                    if (alive)
+                    {
+                        _aliveCount++;
+                        bayStat.VisualRemaining += remaining;
+                        bayStat.WeightedRemaining += cWeight * remaining;
+
+                        Vector3Int cell = WorldToCell(worldPos);
+                        if (!_chunks.TryGetValue(cell, out List<int> bucket))
+                        {
+                            bucket = new List<int>(24);
+                            _chunks.Add(cell, bucket);
+                        }
+                        bucket.Add(entryIdx);
+
+                        Vector3Int renderCell = Vector3Int.FloorToInt(worldPos / 6f);
+                        var key = (hostId, renderCell);
+                        if (!_renderLookup.TryGetValue(key, out renderGroupIdx))
+                        {
+                            if (_freeRenderGroups.Count > 0)
+                            {
+                                renderGroupIdx = _freeRenderGroups.Pop();
+                                var reused = _renderGroups[renderGroupIdx];
+                                reused.Zone = bayIndex;
+                                reused.Bounds = new Bounds(worldPos, Vector3.one);
+                                reused.Remaining = 0;
+                                reused.AliveCount = 0;
+                                reused.EntryIndices.Clear();
+                                reused.Dirty = true;
+                            }
+                            else
+                            {
+                                renderGroupIdx = _renderGroups.Count;
+                                _renderGroups.Add(new BayRenderChunk { Zone = bayIndex, Bounds = new Bounds(worldPos, Vector3.one) });
+                            }
+                            _renderLookup.Add(key, renderGroupIdx);
+                        }
+                        var grp = _renderGroups[renderGroupIdx];
+                        grp.EntryIndices.Add(entryIdx);
+                        grp.Remaining += remaining;
+                        grp.Bounds.Encapsulate(worldPos);
+                        grp.Dirty = true;
+                    }
+
+                    if (!hasHostBounds)
+                    {
+                        hostChunk.Bounds = new Bounds(worldPos, Vector3.one * 3f);
+                        hasHostBounds = true;
+                    }
+                    else
+                    {
+                        hostChunk.Bounds.Encapsulate(worldPos);
+                    }
+                    hostChunk.EntryIndices.Add(entryIdx);
+                    hostChunk.Remaining += remaining;
+
+                    _entries[entryIdx] = new BarnacleEntry
                     {
                         HostId = hostId,
+                        RenderGroup = renderGroupIdx,
                         BayIndex = bayIndex,
                         HostTransform = host,
                         LocalPos = localPos,
-                        LocalNormal = localNormal,
+                        LocalNormal = triNormal,
                         LocalRot = localRot,
+                        WorldPos = worldPos,
+                        WorldNormal = worldNormal,
+                        WorldRot = worldRot,
                         BaseScale = scale,
                         Hp = hp,
-                        MaxHp = hp,
-                        LayersRemaining = layers,
+                        MaxHp = baseHp,
+                        LayersRemaining = remaining,
                         MaxLayers = layers,
                         BaseColor = col,
-                        CountWeight = isPearl ? countWeightPerBarnacle * 5 : countWeightPerBarnacle,
+                        CountWeight = cWeight,
                         GoldValue = isPearl ? goldPerBarnacle * 12 : goldPerBarnacle,
                         IsPearl = isPearl,
-                        Alive = true
-                    });
+                        Alive = alive
+                    };
                     totalSpawned++;
                 }
             }
 
-            RebuildBayStats(first);
-            RebuildWorldPositionsAndChunks(first);
+            _bayStats[bayIndex] = bayStat;
+            surface?.Synchronize();
             return hostId;
         }
 
@@ -404,6 +617,7 @@ namespace Barnacle.Barnacles
                         LocalRot = worldRot,
                         WorldPos = worldPos,
                         WorldNormal = worldNormal,
+                        WorldRot = worldRot,
                         BaseScale = scale,
                         Hp = hp,
                         MaxHp = hp,
@@ -476,7 +690,7 @@ namespace Barnacle.Barnacles
             float damage,
             int maxUnlockedBay,
             List<ScrapedBarnacleDrop> dropsBuffer,
-            out bool hitPearl, bool precision = false)
+            out bool hitPearl, bool precision = false, bool playerWork = true)
         {
             dropsBuffer.Clear();
             hitPearl = false;
@@ -516,11 +730,15 @@ namespace Barnacle.Barnacles
                         int removed = Mathf.Min(e.LayersRemaining, 1 + Mathf.FloorToInt(Mathf.Max(0, -e.Hp) / e.MaxHp));
                         destroyed += removed;
                         _bayChunks[e.HostId].Remaining -= removed;
+                        _renderGroups[e.RenderGroup].Remaining -= removed;
                         if (e.IsPearl) hitPearl = true;
                         e.LayersRemaining -= removed;
+                        if (_restoration.TryGetValue(e.HostId,out var surface)) surface.Remove(e.LocalPos,e.LocalNormal,removed);
+                        if (playerWork) OnShellPeeled?.Invoke(e.BayIndex,e.WorldPos,e.WorldNormal);
                         if (e.LayersRemaining <= 0)
                         {
                             e.Alive = false;
+                            _aliveCount = Mathf.Max(0, _aliveCount - 1);
                         }
                         else
                         {
@@ -554,7 +772,7 @@ namespace Barnacle.Barnacles
                     }
 
                     _entries[idx] = e;
-                    _bayChunks[e.HostId].Dirty = true;
+                    _renderGroups[e.RenderGroup].Dirty = true;
                 }
             }
 
@@ -607,7 +825,7 @@ namespace Barnacle.Barnacles
         /// <summary>Dev helper: clears all remaining barnacles in a given bay.</summary>
         public void DevClearBay(int bayIndex, out double totalGold)
         {
-            _pending[bayIndex] = 0;
+            _pendingRemaining[bayIndex] = 0;
             totalGold = 0;
             bool changed = false;
             for (int i = 0; i < _entries.Count; i++)
@@ -616,6 +834,7 @@ namespace Barnacle.Barnacles
                 if (!e.Alive || e.BayIndex != bayIndex) continue;
                 e.Alive = false;
                 totalGold += e.GoldValue * Mathf.Max(1, e.LayersRemaining);
+                if (_restoration.TryGetValue(e.HostId,out var surface)) surface.Remove(e.LocalPos,e.LocalNormal,e.LayersRemaining);
                 e.LayersRemaining = 0;
                 _entries[i] = e;
                 changed = true;
@@ -625,6 +844,8 @@ namespace Barnacle.Barnacles
             {
                 RebuildBayStats();
                 foreach (var chunk in _bayChunks.Values)
+                    if (chunk.Zone == bayIndex) chunk.Remaining = 0;
+                foreach (var chunk in _renderGroups)
                     if (chunk.Zone == bayIndex) { chunk.Dirty = true; chunk.Remaining = 0; }
             }
         }
@@ -635,22 +856,29 @@ namespace Barnacle.Barnacles
             {
                 _chunks.Clear();
                 _bayChunks.Clear();
+                _renderLookup.Clear();
+                _renderGroups.Clear();
+                _freeRenderGroups.Clear();
+                _aliveCount = 0;
             }
 
             for (int i = first; i < _entries.Count; i++)
             {
                 BarnacleEntry e = _entries[i];
-                if (!e.Alive) continue;
+                if (e.HostId < 0 || !e.Alive) continue;
+                _aliveCount++;
 
                 if (e.HostTransform != null)
                 {
                     e.WorldPos = e.HostTransform.TransformPoint(e.LocalPos);
                     e.WorldNormal = e.HostTransform.TransformDirection(e.LocalNormal).normalized;
+                    e.WorldRot = Quaternion.Normalize(e.HostTransform.rotation * e.LocalRot);
                 }
                 else
                 {
                     e.WorldPos = e.LocalPos;
                     e.WorldNormal = e.LocalNormal;
+                    e.WorldRot = Quaternion.Normalize(e.LocalRot);
                 }
                 _entries[i] = e;
 
@@ -670,9 +898,22 @@ namespace Barnacle.Barnacles
                 bc.EntryIndices.Add(i);
                 bc.Remaining += e.LayersRemaining;
                 bc.Bounds.Encapsulate(e.WorldPos);
-                bc.Dirty = true;
+                Vector3Int renderCell = Vector3Int.FloorToInt(e.WorldPos/6f);
+                var key = (e.HostId,renderCell);
+                if (!_renderLookup.TryGetValue(key,out int groupIndex))
+                {
+                    groupIndex = _renderGroups.Count;
+                    _renderLookup.Add(key,groupIndex);
+                    _renderGroups.Add(new BayRenderChunk { Zone=e.BayIndex, Bounds=new Bounds(e.WorldPos,Vector3.one) });
+                }
+                var group = _renderGroups[groupIndex];
+                group.EntryIndices.Add(i);
+                group.Remaining += e.LayersRemaining;
+                group.Bounds.Encapsulate(e.WorldPos);
+                group.Dirty = true;
+                e.RenderGroup = groupIndex;
+                _entries[i] = e;
             }
-            _aliveCount = _entries.Count;
         }
 
         private void RebuildBayStats(int first = 0)
@@ -681,6 +922,7 @@ namespace Barnacle.Barnacles
             for (int i = first; i < _entries.Count; i++)
             {
                 BarnacleEntry e = _entries[i];
+                if (e.HostId < 0) continue;
                 _bayStats.TryGetValue(e.BayIndex, out var st);
                 int maxL = Mathf.Max(1, e.MaxLayers);
                 st.VisualTotal += maxL;
@@ -705,6 +947,7 @@ namespace Barnacle.Barnacles
 
         private void Update()
         {
+            foreach (var surface in _restoration.Values) surface.Synchronize();
             if (_entries.Count == 0 || _barnacleMesh == null || _runtimeMaterial == null) return;
 
             if (_wobblingIndices.Count > 0)
@@ -726,7 +969,7 @@ namespace Barnacle.Barnacles
                         _wobblingIndices.RemoveAt(i);
                     }
                     _entries[idx] = e;
-                    _bayChunks[e.HostId].Dirty = true;
+                    _renderGroups[e.RenderGroup].Dirty = true;
                 }
             }
 
@@ -759,7 +1002,7 @@ namespace Barnacle.Barnacles
                 Vector3 worldNormal;
                 Quaternion worldRot;
 
-                if (e.HostTransform != null)
+                if (_anyHostMoving && e.HostTransform != null)
                 {
                     worldPos = e.HostTransform.TransformPoint(e.LocalPos);
                     worldNormal = e.HostTransform.TransformDirection(e.LocalNormal).normalized;
@@ -767,9 +1010,9 @@ namespace Barnacle.Barnacles
                 }
                 else
                 {
-                    worldPos = e.LocalPos;
-                    worldNormal = e.LocalNormal;
-                    worldRot = Quaternion.Normalize(e.LocalRot);
+                    worldPos = e.WorldPos;
+                    worldNormal = e.WorldNormal;
+                    worldRot = e.WorldRot;
                 }
 
                 // Multi-layer reefs protrude visibly thicker off the hull and shrink inward as you peel layers!
@@ -814,16 +1057,20 @@ namespace Barnacle.Barnacles
             Camera cam = Camera.main;
             Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
             if (cam != null) GeometryUtility.CalculateFrustumPlanes(cam, _planes);
-            foreach (var kv in _bayChunks)
+
+            for (int g = 0; g < _renderGroups.Count; g++)
             {
-                BayRenderChunk bc = kv.Value;
+                var bc = _renderGroups[g];
                 if (bc.Remaining == 0) continue;
                 var bounds = bc.Bounds;
                 bounds.Expand(3f);
                 if (!_anyHostMoving && cam != null &&
                     (bounds.SqrDistance(camPos) > 115f * 115f || !GeometryUtility.TestPlanesAABB(_planes, bounds))) continue;
                 if (bc.Dirty || _anyHostMoving) RebuildBayRenderChunk(bc);
+                if (bc.AliveCount <= 0) continue;
+
                 _renderParams.worldBounds = bounds;
+                Mesh mesh = bounds.SqrDistance(camPos) > 28f * 28f ? _distantMesh : _barnacleMesh;
 
                 int offset = 0;
                 while (offset < bc.AliveCount)
@@ -833,7 +1080,7 @@ namespace Barnacle.Barnacles
                     System.Array.Copy(bc.Colors, offset, _batchColors, 0, count);
                     _mpb.Clear();
                     _mpb.SetVectorArray(BaseColorPropId, _batchColors);
-                    Graphics.RenderMeshInstanced(_renderParams, _barnacleMesh, 0, _batchMatrices, count);
+                    Graphics.RenderMeshInstanced(_renderParams, mesh, 0, _batchMatrices, count);
                     offset += count;
                 }
             }
@@ -863,7 +1110,10 @@ namespace Barnacle.Barnacles
 
         private void OnDestroy()
         {
+            foreach (var surface in _restoration.Values) surface.Dispose();
+            _restoration.Clear();
             if (_barnacleMesh != null) Destroy(_barnacleMesh);
+            if (_distantMesh != null) Destroy(_distantMesh);
             if (_runtimeMaterial != null) Destroy(_runtimeMaterial);
         }
     }

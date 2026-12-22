@@ -30,8 +30,8 @@ namespace Barnacle.Core
         public GameObject crane, container;
         public District[] districts =
         {
-            new(1, 2600, 1), new(1, 5200, 2), new(16, 9500, 180),
-            new(24, 14500, 224), new(30, 18500, 252), new(32, 26000, 252)
+            new(1, 2600, 1), new(1, 22000, 1), new(40, 38000, 1),
+            new(58, 50000, 1), new(72, 78000, 1), new(88, 105000, 1)
         };
     }
 }

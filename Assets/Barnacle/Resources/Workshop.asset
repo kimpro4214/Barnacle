@@ -12,7 +12,200 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: aa1614e6dc3316a498acb4fd1ae63127, type: 3}
   m_Name: Workshop
   m_EditorClassIdentifier: Assembly-CSharp::Barnacle.Core.WorkshopCatalog
-  shellHealth: 4
+  upgrades:
+  - Output: Prying force
+    Area: Blade radius
+    Speed: Stroke rate
+    Reach: Working reach
+    OutputUpgrade:
+      Growth: 0.5
+      CostShare: 0.4
+      CostGrowth: 1.85
+      MaxLevel: 8
+    AreaUpgrade:
+      Growth: 0.13
+      CostShare: 0.25
+      CostGrowth: 1.85
+      MaxLevel: 8
+    SpeedUpgrade:
+      Growth: 0.08
+      CostShare: 0.2
+      CostGrowth: 1.85
+      MaxLevel: 8
+    ReachUpgrade:
+      Growth: 0.045
+      CostShare: 0.15
+      CostGrowth: 1.85
+      MaxLevel: 8
+  - Output: Prying force
+    Area: Sweep radius
+    Speed: Stroke rate
+    Reach: Working reach
+    OutputUpgrade:
+      Growth: 0.25
+      CostShare: 0.4
+      CostGrowth: 1.85
+      MaxLevel: 0
+    AreaUpgrade:
+      Growth: 0.13
+      CostShare: 0.25
+      CostGrowth: 1.85
+      MaxLevel: 8
+    SpeedUpgrade:
+      Growth: 0.08
+      CostShare: 0.2
+      CostGrowth: 1.85
+      MaxLevel: 8
+    ReachUpgrade:
+      Growth: 0.045
+      CostShare: 0.15
+      CostGrowth: 1.85
+      MaxLevel: 8
+  - Output: Scrubbing force
+    Area: Brush radius
+    Speed: Rotation rate
+    Reach: Working reach
+    OutputUpgrade:
+      Growth: 0.25
+      CostShare: 0.4
+      CostGrowth: 1.85
+      MaxLevel: 0
+    AreaUpgrade:
+      Growth: 0.13
+      CostShare: 0.25
+      CostGrowth: 1.85
+      MaxLevel: 8
+    SpeedUpgrade:
+      Growth: 0.08
+      CostShare: 0.2
+      CostGrowth: 1.85
+      MaxLevel: 8
+    ReachUpgrade:
+      Growth: 0.045
+      CostShare: 0.15
+      CostGrowth: 1.85
+      MaxLevel: 8
+  - Output: Water pressure
+    Area: Spray radius
+    Speed: Pulse rate
+    Reach: Jet distance
+    OutputUpgrade:
+      Growth: 0.25
+      CostShare: 0.4
+      CostGrowth: 1.85
+      MaxLevel: 0
+    AreaUpgrade:
+      Growth: 0.13
+      CostShare: 0.25
+      CostGrowth: 1.85
+      MaxLevel: 8
+    SpeedUpgrade:
+      Growth: 0.08
+      CostShare: 0.2
+      CostGrowth: 1.85
+      MaxLevel: 8
+    ReachUpgrade:
+      Growth: 0.045
+      CostShare: 0.15
+      CostGrowth: 1.85
+      MaxLevel: 8
+  - Output: Pump output
+    Area: Wash radius
+    Speed: Wash rate
+    Reach: Jet distance
+    OutputUpgrade:
+      Growth: 0.25
+      CostShare: 0.4
+      CostGrowth: 1.85
+      MaxLevel: 0
+    AreaUpgrade:
+      Growth: 0.13
+      CostShare: 0.25
+      CostGrowth: 1.85
+      MaxLevel: 8
+    SpeedUpgrade:
+      Growth: 0.08
+      CostShare: 0.2
+      CostGrowth: 1.85
+      MaxLevel: 8
+    ReachUpgrade:
+      Growth: 0.045
+      CostShare: 0.15
+      CostGrowth: 1.85
+      MaxLevel: 8
+  - Output: Gather amount
+    Area: Gather radius
+    Speed: Pickup rate
+    Reach: Pickup reach
+    OutputUpgrade:
+      Growth: 1.65
+      CostShare: 0.4
+      CostGrowth: 1.85
+      MaxLevel: 8
+    AreaUpgrade:
+      Growth: 0.13
+      CostShare: 0.25
+      CostGrowth: 1.85
+      MaxLevel: 8
+    SpeedUpgrade:
+      Growth: 0.08
+      CostShare: 0.2
+      CostGrowth: 1.85
+      MaxLevel: 8
+    ReachUpgrade:
+      Growth: 0.045
+      CostShare: 0.15
+      CostGrowth: 1.85
+      MaxLevel: 8
+  - Output: Scoop capacity
+    Area: Scoop radius
+    Speed: Scoop rate
+    Reach: Scoop reach
+    OutputUpgrade:
+      Growth: 1.65
+      CostShare: 0.4
+      CostGrowth: 1.85
+      MaxLevel: 8
+    AreaUpgrade:
+      Growth: 0.13
+      CostShare: 0.25
+      CostGrowth: 1.85
+      MaxLevel: 8
+    SpeedUpgrade:
+      Growth: 0.08
+      CostShare: 0.2
+      CostGrowth: 1.85
+      MaxLevel: 8
+    ReachUpgrade:
+      Growth: 0.045
+      CostShare: 0.15
+      CostGrowth: 1.85
+      MaxLevel: 8
+  - Output: Suction amount
+    Area: Suction radius
+    Speed: Suction rate
+    Reach: Hose reach
+    OutputUpgrade:
+      Growth: 1.65
+      CostShare: 0.4
+      CostGrowth: 1.85
+      MaxLevel: 8
+    AreaUpgrade:
+      Growth: 0.13
+      CostShare: 0.25
+      CostGrowth: 1.85
+      MaxLevel: 8
+    SpeedUpgrade:
+      Growth: 0.08
+      CostShare: 0.2
+      CostGrowth: 1.85
+      MaxLevel: 8
+    ReachUpgrade:
+      Growth: 0.045
+      CostShare: 0.15
+      CostGrowth: 1.85
+      MaxLevel: 8
+  shellHealth: 100
   gear:
   - Name: Putty knife
     Tag: Knife
@@ -21,8 +214,8 @@ MonoBehaviour:
     Upgrade: 65
     Range: 3.6
     Radius: 0.26
-    Interval: 0.26
-    Power: 0.8
+    Interval: 0.25
+    Power: 20
     Capacity: 0
   - Name: Wide blade
     Tag: Blade
@@ -30,39 +223,39 @@ MonoBehaviour:
     Price: 1250
     Upgrade: 330
     Range: 4.4
-    Radius: 0.66
+    Radius: 0.3
     Interval: 0.22
-    Power: 4
+    Power: 100
     Capacity: 0
   - Name: Power brush
     Tag: Brush
     Description: Scour dense clusters at close range.
-    Price: 18000
-    Upgrade: 3500
-    Range: 5
-    Radius: 1.35
-    Interval: 0.14
-    Power: 12
+    Price: 48000
+    Upgrade: 11000
+    Range: 6.5
+    Radius: 0.56
+    Interval: 0.13
+    Power: 100
     Capacity: 0
   - Name: Pressure jet
     Tag: Jet
-    Description: Wash several layers off the hull at range.
-    Price: 140000
-    Upgrade: 24000
-    Range: 12
-    Radius: 2.6
-    Interval: 0.16
-    Power: 32
+    Description: Wash a wide hull section in one hit.
+    Price: 8500000
+    Upgrade: 1400000
+    Range: 14
+    Radius: 1.02
+    Interval: 0.13
+    Power: 100
     Capacity: 0
   - Name: Deck washer
     Tag: Wash
-    Description: Strip deep crust across a wide area.
-    Price: 3800000
-    Upgrade: 420000
-    Range: 24
-    Radius: 5.6
-    Interval: 0.24
-    Power: 112
+    Description: Clear enormous hull sections in one hit.
+    Price: 480000000
+    Upgrade: 75000000
+    Range: 26
+    Radius: 1.68
+    Interval: 0.15
+    Power: 100
     Capacity: 0
   - Name: Work glove
     Tag: Glove
@@ -71,7 +264,7 @@ MonoBehaviour:
     Upgrade: 40
     Range: 3.4
     Radius: 0.65
-    Interval: 0.32
+    Interval: 0.3
     Power: 0
     Capacity: 1
   - Name: Scoop
@@ -81,14 +274,14 @@ MonoBehaviour:
     Upgrade: 180
     Range: 4.8
     Radius: 1.5
-    Interval: 0.35
+    Interval: 0.32
     Power: 0
     Capacity: 24
   - Name: Suction hose
     Tag: Hose
     Description: Draw in distant piles while holding RMB.
-    Price: 28000
-    Upgrade: 4800
+    Price: 160000
+    Upgrade: 28000
     Range: 11
     Radius: 2.9
     Interval: 0.13

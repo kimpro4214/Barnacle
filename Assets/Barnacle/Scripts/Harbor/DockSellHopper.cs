@@ -25,7 +25,7 @@ namespace Barnacle.Harbor
         [SerializeField] private HarborEconomyManager economy;
         [SerializeField] private BarnaclePickupSystem pickupSystem;
 
-        private Vector3 _beaconBasePos;
+
 
         public bool IsUnlocked => economy == null || requiredBayIndex <= economy.MaxUnlockedBayIndex;
         public bool IsPlayerInZone { get; private set; }
@@ -57,24 +57,31 @@ namespace Barnacle.Harbor
 
         private void Start()
         {
-            if (beaconVisual != null) _beaconBasePos = beaconVisual.localPosition;
+            if (beaconVisual != null) beaconVisual.gameObject.SetActive(false);
+            if (transform.Find("Market sign") == null)
+            {
+                CreateSellLabel(0);
+                CreateSellLabel(180);
+            }
+        }
+
+        private void CreateSellLabel(float yaw)
+        {
+            var label = new GameObject("Market sign").AddComponent<TextMesh>();
+            label.transform.SetParent(transform,false);
+            label.transform.localRotation = Quaternion.Euler(0,yaw,0);
+            label.transform.localPosition = Quaternion.Euler(0,yaw,0)*new Vector3(0,.96f,-.62f);
+            label.text = "SELL";
+            label.anchor = TextAnchor.MiddleCenter;
+            label.fontSize = 48;
+            label.characterSize = .037f;
+            label.fontStyle = FontStyle.Bold;
+            label.color = new Color(.97f,.83f,.38f);
         }
 
         private void Update()
         {
             bool unlocked = IsUnlocked;
-            if (beaconVisual != null)
-            {
-                beaconVisual.gameObject.SetActive(unlocked);
-                if (unlocked)
-                {
-                    bool hasLoot = vitalsAndBag != null && vitalsAndBag.BagCount > 0.01;
-                    float bob = hasLoot ? 0.22f : 0.10f;
-                    beaconVisual.localPosition = _beaconBasePos + new Vector3(0f, Mathf.Sin(Time.time * (hasLoot ? 5f : 2.2f)) * bob, 0f);
-                    beaconVisual.Rotate(Vector3.up, (hasLoot ? 95f : 38f) * Time.deltaTime, Space.Self);
-                }
-            }
-
             if (!unlocked || playerTransform == null || vitalsAndBag == null || economy == null || economy.IsShopOpen || economy.IsCutscenePlaying)
             {
                 IsPlayerInZone = false;
@@ -87,7 +94,7 @@ namespace Barnacle.Harbor
             if (!CanSellNow) return;
 
             Keyboard kb = Keyboard.current;
-            if (kb != null && kb.eKey.wasPressedThisFrame)
+            if (kb != null && kb.eKey.wasPressedThisFrame && !HarborSecrets.ClaimsUse())
             {
                 double rawGold = vitalsAndBag.DrainAllBagInstant(out double itemsSold, out int burstCount);
                 if (rawGold > 0 || itemsSold > 0)

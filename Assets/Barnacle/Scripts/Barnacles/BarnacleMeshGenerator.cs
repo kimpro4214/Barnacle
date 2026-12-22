@@ -11,7 +11,7 @@ namespace Barnacle.Barnacles
     /// </summary>
     public static class BarnacleMeshGenerator
     {
-        public static Mesh CreateLowPolyBarnacleMesh()
+        public static Mesh CreateLowPolyBarnacleMesh(bool distant = false)
         {
             var verts = new List<Vector3>(380);
             var norms = new List<Vector3>(380);
@@ -22,40 +22,42 @@ namespace Barnacle.Barnacles
             AppendVolcano(verts, norms, cols, tris,
                 offset: Vector3.zero,
                 tiltEuler: new Vector3(4f, 0f, -3f),
-                baseRadius: 0.56f,
+                baseRadius: distant ? .76f : .56f,
                 topRadius: 0.28f,
                 height: 0.54f,
                 sides: 7,
                 shadeMul: 1.0f);
 
-            // 2. Three tightly fused satellite barnacles hugging the base (shoulder-to-shoulder cobblestone cluster!)
-            AppendVolcano(verts, norms, cols, tris,
-                offset: new Vector3(0.46f, -0.02f, 0.22f),
-                tiltEuler: new Vector3(8f, 25f, -14f),
-                baseRadius: 0.36f,
-                topRadius: 0.17f,
-                height: 0.37f,
-                sides: 6,
-                shadeMul: 0.94f);
+            if (!distant)
+            {
+                // 2. Three tightly fused satellite barnacles hugging the base (shoulder-to-shoulder cobblestone cluster!)
+                AppendVolcano(verts, norms, cols, tris,
+                    offset: new Vector3(0.46f, -0.02f, 0.22f),
+                    tiltEuler: new Vector3(8f, 25f, -14f),
+                    baseRadius: 0.36f,
+                    topRadius: 0.17f,
+                    height: 0.37f,
+                    sides: 6,
+                    shadeMul: 0.94f);
 
-            AppendVolcano(verts, norms, cols, tris,
-                offset: new Vector3(-0.42f, -0.02f, 0.30f),
-                tiltEuler: new Vector3(-10f, 110f, 12f),
-                baseRadius: 0.33f,
-                topRadius: 0.15f,
-                height: 0.32f,
-                sides: 6,
-                shadeMul: 0.90f);
+                AppendVolcano(verts, norms, cols, tris,
+                    offset: new Vector3(-0.42f, -0.02f, 0.30f),
+                    tiltEuler: new Vector3(-10f, 110f, 12f),
+                    baseRadius: 0.33f,
+                    topRadius: 0.15f,
+                    height: 0.32f,
+                    sides: 6,
+                    shadeMul: 0.90f);
 
-            AppendVolcano(verts, norms, cols, tris,
-                offset: new Vector3(-0.10f, -0.02f, -0.46f),
-                tiltEuler: new Vector3(-12f, -45f, -6f),
-                baseRadius: 0.38f,
-                topRadius: 0.19f,
-                height: 0.40f,
-                sides: 6,
-                shadeMul: 0.96f);
-
+                AppendVolcano(verts, norms, cols, tris,
+                    offset: new Vector3(-0.10f, -0.02f, -0.46f),
+                    tiltEuler: new Vector3(-12f, -45f, -6f),
+                    baseRadius: 0.38f,
+                    topRadius: 0.19f,
+                    height: 0.40f,
+                    sides: 6,
+                    shadeMul: 0.96f);
+            }
             // 3. Thin pale calcified base crust skirt underneath so neighboring clusters fuse seamlessly
             AppendCrustPad(verts, norms, cols, tris, radius: 0.88f, height: 0.08f, sides: 8);
 

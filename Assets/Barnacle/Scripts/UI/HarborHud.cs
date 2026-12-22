@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Barnacle.Barnacles;
 using Barnacle.Core;
@@ -130,34 +131,27 @@ namespace Barnacle.UI
         private Text[] _tabTexts;
         private GameObject[] _tabRedDots;
         private Text _shopHeaderTitle;
-        private Text _shopGoldText;
+        private Text _shopGoldText, _shopFooterText;
 
-        private struct NodeWidget
+        private struct UpgradeRow
         {
-            public GameObject Root;
-            public Button Button;
-            public Image SelectionRing;
-            public Image ProgressRing;
-            public Image InnerCircle;
-            public Text CenterTag;
-            public Text BottomPillText;
-            public Text LabelText;
-            public GameObject RedDot;
+            public RectTransform Root;
+            public Text Icon, Title, Values, Cost, ActionText;
+            public Button Action;
         }
-        private NodeWidget[] _nodeWidgets;
-
-        // Right Details Inspector
-        private Text _detailBadgeText;
-        private Image _detailBadgeCircle;
-        private Text _detailTitleText;
-        private Text _detailSubText;
-        private Text _detailDescText;
-        private Text _detailStatBoxText;
-        private GameObject _detailCostRow;
-        private Text _detailCostText;
-        private Button _detailActionBtn;
-        private Image _detailActionBtnBg;
-        private Text _detailActionBtnText;
+        private readonly UpgradeRow[] _overviewRows = new UpgradeRow[HarborEconomyManager.MaxZones];
+        private GameObject _overviewPanel, _equipmentPanel;
+        private RawImage _equipmentPreview;
+        private Text _equipmentName, _equipmentStatus, _equipLabel;
+        private Button _equipButton;
+        private readonly RawImage[] _gearThumbnails = new RawImage[8];
+        private readonly Image[] _gearCards = new Image[8];
+        private readonly Text[] _gearLabels = new Text[8];
+        private readonly RenderTexture[] _gearImages = new RenderTexture[8];
+        private readonly Text[] _gearStatLabels = new Text[WorkshopCatalog.StatCount];
+        private readonly Text[] _gearStatValues = new Text[WorkshopCatalog.StatCount];
+        private readonly Text[] _gearStatCosts = new Text[WorkshopCatalog.StatCount];
+        private readonly Button[] _gearStatButtons = new Button[WorkshopCatalog.StatCount];
 
         public void WireReferences(
             BarnacleClusterField field,
@@ -204,6 +198,7 @@ namespace Barnacle.UI
 
         private void OnDestroy()
         {
+            foreach (var image in _gearImages) if (image != null) { image.Release(); Destroy(image); }
             _sprites?.Dispose();
             if (_font != null && _font.name != "LegacyRuntime") Destroy(_font);
         }
@@ -230,7 +225,7 @@ namespace Barnacle.UI
             bool shopOpen = economy != null && economy.IsShopOpen;
 
             if (_cutsceneRoot != null) _cutsceneRoot.SetActive(cutscene);
-            if (_gameplayHudRoot != null) _gameplayHudRoot.SetActive(!cutscene);
+            if (_gameplayHudRoot != null) _gameplayHudRoot.SetActive(!cutscene && !shopOpen);
             if (_shopRoot != null) _shopRoot.SetActive(!cutscene && shopOpen);
 
             if (cutscene)
@@ -245,6 +240,8 @@ namespace Barnacle.UI
                 _selectedNode = 0;
                 _shopState = (-1, 0, 0, 0, 0, 0, 0);
                 RefreshShopModal();
+                if (_shopTab == 1) EventSystem.current?.SetSelectedGameObject(_gearCards[_selectedNode].gameObject);
+                else FocusOverview();
             }
             _wasShopOpen = shopOpen;
 
@@ -450,8 +447,9 @@ namespace Barnacle.UI
             string prompt = null;
             if (!shopOpen)
             {
-                if (bayDirector != null && bayDirector.CanSellEast) prompt = "Sell entire bag at this pier";
-                if (sellHoppers != null && vitalsAndBag != null)
+                if(bayDirector!=null) prompt=bayDirector.SecretPrompt;
+                if (prompt==null && bayDirector != null && bayDirector.CanSellEast) prompt = "Sell entire bag at this pier";
+                if (prompt==null && sellHoppers != null && vitalsAndBag != null)
                 {
                     for (int i = 0; i < sellHoppers.Length; i++)
                     {
@@ -463,6 +461,8 @@ namespace Barnacle.UI
                         }
                     }
                 }
+                if (prompt == null && bayDirector != null) prompt=bayDirector.SecretPrompt;
+                if (prompt == null) prompt = DockLadderTrigger.CurrentPrompt;
                 if (prompt == null && dockLadders != null)
                 {
                     for (int i = 0; i < dockLadders.Length; i++)
@@ -577,10 +577,7 @@ namespace Barnacle.UI
                 _shopTab = (_shopTab + 1) % 4;
                 _selectedNode = 0;
             }
-            else if (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame)
-            {
-                ExecuteSelectedAction();
-            }
+
         }
 
         private int GetActiveTabNodeCount()
@@ -602,10 +599,15 @@ namespace Barnacle.UI
         {
             if (economy == null) return;
 
+            int zone = _shopTab == 3 && bayDirector != null ? bayDirector.FocusedBayIndex : economy.MaxUnlockedBayIndex;
+            double progress = 0;
+            if (_shopTab == 2 && barnacleField != null)
+                for (int i = 0; i < HarborEconomyManager.MaxZones; i++) progress += barnacleField.GetBayStats(i).WeightedRemaining;
+            else if (_shopTab == 3) progress = economy.GetZoneCrateItems(zone);
             var state = (_shopTab, _selectedNode, toolController != null ? toolController.CurrentTierIndex : -1,
-                economy.CollectorIndex, _shopTab == 3 && bayDirector != null ? bayDirector.FocusedBayIndex : economy.MaxUnlockedBayIndex, economy.Gold,
-                _shopTab == 2 && barnacleField != null ? barnacleField.GetBayStats(_selectedNode).WeightedRemaining : 0d);
+                economy.CollectorIndex, zone, economy.Gold, progress);
             if (_shopState == state) return;
+            bool tabChanged = _shopState.tab != _shopTab;
             _shopState = state;
             string[] tabTitles = { "Worker Upgrades", "Shipyard Tools", "Dry-Dock Zones", "Automation Robots" };
             bool[] tabDots =
@@ -618,6 +620,8 @@ namespace Barnacle.UI
 
             _shopHeaderTitle.text = _shopTab == 3 ? $"Robots  /  Zone {state.Item5 + 1}" : tabTitles[_shopTab];
             _shopGoldText.text = BigNumberFormatter.Format(economy.Gold);
+            _shopFooterText.text = _shopTab == 1 ? "[Q / E] Switch Tab   ·   Select equipment and stat   ·   [Tab / Esc] Back" :
+                "[Q / E] Switch Tab   ·   Choose a row action   ·   [Tab / Esc] Back";
 
             for (int t = 0; t < 4; t++)
             {
@@ -627,226 +631,119 @@ namespace Barnacle.UI
                 _tabRedDots[t].SetActive(tabDots[t]);
             }
 
-            int count = GetActiveTabNodeCount();
-            if (_selectedNode >= count) _selectedNode = Mathf.Max(0, count - 1);
-
-            int cols = count > 6 ? 4 : 3;
-            float colStep = cols == 4 ? 140f : 182f;
-            float startX = cols == 4 ? 14f : 40f;
-
-            for (int i = 0; i < _nodeWidgets.Length; i++)
+            bool equipment = _shopTab == 1;
+            _overviewPanel.SetActive(!equipment);
+            _equipmentPanel.SetActive(equipment);
+            if (equipment)
             {
-                bool show = i < count;
-                _nodeWidgets[i].Root.SetActive(show);
-                if (!show) continue;
-
-                int c = i % cols;
-                int r = i / cols;
-                var rt = _nodeWidgets[i].Root.GetComponent<RectTransform>();
-                rt.anchoredPosition = new Vector2(startX + c * colStep, -24f - r * 156f);
-
-                ConfigureNodeWidget(i, _nodeWidgets[i]);
+                RefreshEquipmentPanel();
+                if (tabChanged) EventSystem.current?.SetSelectedGameObject(_gearCards[_selectedNode].gameObject);
+                return;
             }
 
-            UpdateDetailsInspector(_selectedNode);
+            RefreshOverviewPanel();
+            if (tabChanged) FocusOverview();
         }
 
-        private void ConfigureNodeWidget(int idx, NodeWidget w)
+        private void FocusOverview()
         {
-            bool selected = idx == _selectedNode;
-            w.SelectionRing.gameObject.SetActive(selected);
-
-            if (_shopTab == 0)
-            {
-                // Player Stat Upgrades
-                var cfg = economy.StatConfigs[idx];
-                int lv = economy.GetStatLevel(cfg.Type);
-                bool maxed = economy.IsStatMaxed(idx);
-                double cost = economy.GetStatCost(idx);
-                bool canBuy = !maxed && economy.Gold >= cost;
-
-                w.ProgressRing.fillAmount = cfg.MaxLevel > 0 ? lv / (float)cfg.MaxLevel : 1f;
-                w.ProgressRing.color = maxed ? ColGold : ColTeal;
-                w.InnerCircle.color = maxed ? new Color(0.99f, 0.94f, 0.78f) : ColCream;
-                w.CenterTag.text = StatShortTags[idx % StatShortTags.Length];
-                w.CenterTag.color = ColTextDark;
-                w.BottomPillText.text = maxed ? "MAX" : $"{lv}/{cfg.MaxLevel}";
-                w.LabelText.text = cfg.Name;
-                w.RedDot.SetActive(canBuy);
-            }
-            else if (_shopTab == 1)
-            {
-                // Tools
-                bool unlocked = economy.IsToolUnlocked(idx);
-                bool equipped = IsEquipped(idx);
-                double cost = economy.WorkshopCost(idx);
-                int rank = economy.Rank(idx);
-                w.ProgressRing.fillAmount = unlocked ? (rank + 1f) / (WorkshopCatalog.MaxRank + 1) : 0;
-                w.ProgressRing.color = idx < economy.ToolCount ? ColOrange : ColTeal;
-                w.InnerCircle.color = equipped ? ColGold : ColCream;
-                w.CenterTag.text = idx < economy.ToolCount ? "LMB" : "RMB";
-                w.CenterTag.color = ColTextDark;
-                w.BottomPillText.text = unlocked ? $"{(equipped ? "ON  " : "")}Lv {rank}" : $"{BigNumberFormatter.Format(cost)}G";
-                w.LabelText.text = economy.GetToolName(idx);
-                w.RedDot.SetActive(rank < WorkshopCatalog.MaxRank && economy.Gold >= cost);
-            }
-            else if (_shopTab == 2)
-            {
-                // 5 Dry-Dock Zones (Unlocked ONLY by 100%-clearing previous zone!)
-                bool unlocked = idx <= economy.MaxUnlockedBayIndex;
-                bool cleared = economy.IsZoneCleared(idx);
-                var st = barnacleField != null ? barnacleField.GetBayStats(idx) : default;
-
-                w.ProgressRing.fillAmount = unlocked ? Mathf.Clamp01(st.ClearedPercent / 100f) : 0f;
-                w.ProgressRing.color = cleared ? ColGold : ColTeal;
-                w.InnerCircle.color = unlocked ? ColCream : ColParchment;
-                w.CenterTag.text = $"Z{idx + 1}";
-                w.CenterTag.color = unlocked ? ColTextDark : ColTextMuted;
-                w.BottomPillText.text = cleared ? "100%" : (unlocked ? $"{st.ClearedPercent:F0}%" : "GATE");
-                w.LabelText.text = bayDirector != null ? bayDirector.GetBayVesselName(idx) : $"Zone {idx + 1}";
-                w.RedDot.SetActive(false);
-            }
-            else
-            {
-                // 3-Role Automation Bots per unlocked Zone: 0=Scraper (Saw), 1=Collector (Drone), 2=Seller (Truck)
-                int zone = bayDirector != null ? bayDirector.FocusedBayIndex : 0;
-                AutomationBotRole role = (AutomationBotRole)(idx % 3);
-                int owned = economy.GetBotCount(zone, role);
-                double cost = economy.GetBotCost(zone, role);
-                bool canBuy = economy.Gold >= cost;
-
-                w.ProgressRing.fillAmount = Mathf.Clamp01(owned / 6f);
-                w.ProgressRing.color = role == AutomationBotRole.Scraper ? ColOrange : (role == AutomationBotRole.Collector ? ColCyan : ColGold);
-                w.InnerCircle.color = ColCream;
-                w.CenterTag.text = role == AutomationBotRole.Scraper ? $"SCR{zone + 1}" : (role == AutomationBotRole.Collector ? $"COL{zone + 1}" : $"SEL{zone + 1}");
-                w.CenterTag.color = ColTextDark;
-                w.BottomPillText.text = $"x{owned}";
-                w.LabelText.text = role == AutomationBotRole.Scraper ? $"Z{zone + 1} Scraper" : (role == AutomationBotRole.Collector ? $"Z{zone + 1} Collector" : $"Z{zone + 1} Seller");
-                w.RedDot.SetActive(canBuy);
-            }
-        }
-
-        private void UpdateDetailsInspector(int idx)
-        {
-            if (_shopTab == 0)
-            {
-                var cfg = economy.StatConfigs[idx];
-                int lv = economy.GetStatLevel(cfg.Type);
-                bool maxed = economy.IsStatMaxed(idx);
-                double cost = economy.GetStatCost(idx);
-                bool canAfford = !maxed && economy.Gold >= cost;
-
-                _detailBadgeCircle.color = ColTeal;
-                _detailBadgeText.text = StatShortTags[idx % StatShortTags.Length];
-                _detailTitleText.text = cfg.Name;
-                _detailSubText.text = $"Level {lv} / {cfg.MaxLevel}";
-                _detailDescText.text = cfg.Effect;
-                _detailStatBoxText.text = GetStatDeltaSummary(cfg.Type, lv, maxed);
-
-                _detailCostRow.SetActive(!maxed);
-                _detailCostText.text = $"{BigNumberFormatter.Format(cost)} G";
-                _detailCostText.color = canAfford ? ColTextDark : ColRedDot;
-
-                _detailActionBtn.interactable = canAfford;
-                _detailActionBtnBg.color = maxed ? ColBorder : (canAfford ? ColOrange : ColTabInactive);
-                _detailActionBtnText.text = maxed ? "MAX LEVEL" : "Purchase";
-            }
-            else if (_shopTab == 1)
-            {
-                bool unlocked = economy.IsToolUnlocked(idx);
-                bool equipped = IsEquipped(idx);
-                bool collector = idx >= economy.ToolCount;
-                int rank = economy.Rank(idx);
-                bool maxed = rank >= WorkshopCatalog.MaxRank;
-                double cost = economy.WorkshopCost(idx);
-                var current = economy.Gear(idx);
-                var next = economy.Gear(idx, 1);
-                _detailBadgeCircle.color = collector ? ColTeal : ColOrange;
-                _detailBadgeText.text = collector ? "RMB" : "LMB";
-                _detailTitleText.text = current.Name;
-                _detailSubText.text = unlocked ? $"Level {rank} / {WorkshopCatalog.MaxRank}" : "New equipment";
-                _detailDescText.text = current.Description;
-                string effect = collector ? $"Gather  {current.Capacity} → {next.Capacity}" : $"Power  {current.Power:F1} → {next.Power:F1}";
-                _detailStatBoxText.text = !unlocked || maxed
-                    ? $"Reach  {current.Range:F1} m   /   Radius  {current.Radius:F2} m\n{(collector ? $"Gather  {current.Capacity}" : $"Power  {current.Power:F1}")}"
-                    : $"{effect}\nRadius  {current.Radius:F2} → {next.Radius:F2} m";
-                _detailCostRow.SetActive(!maxed && (!unlocked || equipped));
-                _detailCostText.text = $"{BigNumberFormatter.Format(cost)} G";
-                _detailCostText.color = economy.Gold >= cost ? ColTextDark : ColRedDot;
-                _detailActionBtn.interactable = unlocked && !equipped || (!maxed && economy.Gold >= cost);
-                _detailActionBtnBg.color = _detailActionBtn.interactable ? ColOrange : ColTabInactive;
-                _detailActionBtnText.text = !unlocked ? "Buy & equip" : !equipped ? "Equip" : maxed ? "MAX LEVEL" : "Upgrade";
-            }
-            else if (_shopTab == 2)
-            {
-                bool unlocked = idx <= economy.MaxUnlockedBayIndex;
-                bool cleared = economy.IsZoneCleared(idx);
-                var st = barnacleField != null ? barnacleField.GetBayStats(idx) : default;
-
-                _detailBadgeCircle.color = cleared ? ColGold : (unlocked ? ColTeal : ColTabInactive);
-                _detailBadgeText.text = $"Z{idx + 1}";
-                _detailTitleText.text = bayDirector != null ? bayDirector.GetBayVesselName(idx) : $"Zone {idx + 1}";
-                _detailSubText.text = cleared ? "100% MASTERED!" : (unlocked ? "Gate Open — Active Zone" : $"Locked — Clear Zone {idx} 100% First!");
-                _detailDescText.text = $"100% Clear Mastery Bonus:\n{economy.GetZoneMasteryReward(idx)}";
-                _detailStatBoxText.text = $"Barnacles Left: {BigNumberFormatter.Format(st.VisualRemaining)} / {BigNumberFormatter.Format(st.VisualTotal)}\nProgress: {st.ClearedPercent:F1}%";
-
-                _detailCostRow.SetActive(false);
-
-                if (unlocked && st.IsCleared)
+            foreach (var row in _overviewRows)
+                if (row.Root.gameObject.activeInHierarchy && row.Action.interactable)
                 {
-                    _detailActionBtn.interactable = true;
-                    _detailActionBtnBg.color = ColGold;
-                    _detailActionBtnText.text = "Respawn Richer Tier";
+                    EventSystem.current?.SetSelectedGameObject(row.Action.gameObject);
+                    return;
+                }
+            EventSystem.current?.SetSelectedGameObject(_tabBgs[_shopTab].gameObject);
+        }
+
+        private void RefreshOverviewPanel()
+        {
+            int count = GetActiveTabNodeCount();
+            bool zones = _shopTab == 2;
+            for (int i = 0; i < _overviewRows.Length; i++)
+            {
+                var row = _overviewRows[i];
+                row.Root.gameObject.SetActive(i < count);
+                if (i >= count) continue;
+                var height = zones ? 74f : 149f;
+                row.Root.sizeDelta = new Vector2(964, height);
+                row.Root.anchoredPosition = new Vector2(0, -i*(height+9));
+                var iconRect = (RectTransform)row.Icon.transform.parent;
+                iconRect.anchoredPosition = new Vector2(12, zones ? -9 : -39);
+                iconRect.sizeDelta = new Vector2(64, zones ? 56 : 64);
+                row.Title.fontSize = zones ? 19 : 24;
+                row.Title.rectTransform.anchoredPosition = new Vector2(94, zones ? -5 : -23);
+                row.Title.rectTransform.sizeDelta = new Vector2(590,34);
+                row.Values.fontSize = zones ? 16 : 20;
+                row.Values.rectTransform.anchoredPosition = new Vector2(94, zones ? -36 : -62);
+                row.Cost.fontSize = zones ? 14 : 20;
+                row.Cost.rectTransform.anchoredPosition = new Vector2(675, zones ? -3 : -22);
+                ((RectTransform)row.Action.transform).anchoredPosition = new Vector2(730,zones ? -31 : -58);
+                ((RectTransform)row.Action.transform).sizeDelta = new Vector2(210,zones ? 36 : 46);
+                row.ActionText.fontSize = zones ? 17 : 20;
+                if (_shopTab == 0)
+                {
+                    var cfg = economy.StatConfigs[i];
+                    int level = economy.GetStatLevel(cfg.Type);
+                    bool maxed = economy.IsStatMaxed(i);
+                    double cost = economy.GetStatCost(i);
+                    row.Icon.text = StatShortTags[i % StatShortTags.Length];
+                    row.Title.text = $"{cfg.Name}  ·  Lv {level}/{cfg.MaxLevel}";
+                    row.Values.text = GetStatDeltaSummary(cfg.Type, level, maxed);
+                    SetRowAction(row, maxed ? "MAX LEVEL" : BigNumberFormatter.Format(cost) + " G" + (economy.Gold < cost ? " · Need gold" : ""),
+                        maxed ? "MAX" : "Upgrade", !maxed && economy.Gold >= cost);
+                }
+                else if (zones)
+                {
+                    var st = barnacleField != null ? barnacleField.GetBayStats(i) : default;
+                    bool unlocked = i <= economy.MaxUnlockedBayIndex;
+                    bool cleared = st.IsCleared;
+                    row.Icon.text = "Z" + (i+1);
+                    row.Title.text = $"Zone {i+1}  ·  " + (bayDirector != null ? bayDirector.GetBayVesselName(i) : "Dry dock");
+                    row.Values.text = unlocked ? $"{st.ClearedPercent:F1}% clean  ·  {BigNumberFormatter.Format(st.VisualRemaining)} remaining" :
+                        $"Unlock by cleaning Zone {i} to 100%";
+                    SetRowAction(row, unlocked ? economy.GetZoneMasteryReward(i) : "Locked",
+                        cleared ? "Respawn" : unlocked ? "In progress" : "Locked", unlocked && cleared);
                 }
                 else
                 {
-                    _detailActionBtn.interactable = false;
-                    _detailActionBtnBg.color = ColTabInactive;
-                    _detailActionBtnText.text = unlocked ? "Clean 100% to Open Next Gate" : $"Clear Zone {idx} 100%";
+                    int zone = bayDirector != null ? bayDirector.FocusedBayIndex : 0;
+                    var role = (AutomationBotRole)i;
+                    int owned = economy.GetBotCount(zone, role);
+                    double cost = economy.GetBotCost(zone, role);
+                    row.Icon.text = i == 0 ? "SCR" : i == 1 ? "COL" : "SEL";
+                    row.Title.text = (i == 0 ? "Scraper Saw-Bot" : i == 1 ? "Collector Drone" : "Seller Hauler Truck") + $"  ·  {owned} deployed";
+                    string purpose = i == 0 ? "Detaches shells from the hull" : i == 1 ? "Collects shells into the zone crate" : "Delivers the crate to market";
+                    row.Values.text = $"{purpose}\nDeployed   {owned} → {owned+1}";
+                    SetRowAction(row, BigNumberFormatter.Format(cost) + " G" + (economy.Gold < cost ? " · Need gold" : ""), "Deploy", zone <= economy.MaxUnlockedBayIndex && economy.Gold >= cost);
                 }
-            }
-            else
-            {
-                int zone = bayDirector != null ? bayDirector.FocusedBayIndex : 0;
-                AutomationBotRole role = (AutomationBotRole)(idx % 3);
-                int owned = economy.GetBotCount(zone, role);
-                double cost = economy.GetBotCost(zone, role);
-                bool canAfford = economy.Gold >= cost;
-                string vessel = bayDirector != null ? bayDirector.GetBayVesselName(zone) : $"Zone {zone + 1}";
-                double crateStored = economy.GetZoneCrateItems(zone);
-
-                _detailBadgeCircle.color = role == AutomationBotRole.Scraper ? ColOrange : (role == AutomationBotRole.Collector ? ColCyan : ColGold);
-                _detailBadgeText.text = role == AutomationBotRole.Scraper ? "SCR" : (role == AutomationBotRole.Collector ? "COL" : "SEL");
-                _detailTitleText.text = role == AutomationBotRole.Scraper
-                    ? $"Scraper Saw-Bot (Z{zone + 1})"
-                    : (role == AutomationBotRole.Collector ? $"Collector Drone (Z{zone + 1})" : $"Seller Hauler Truck (Z{zone + 1})");
-                _detailSubText.text = $"{vessel} · Owned: {owned} · Crate: {BigNumberFormatter.Format(crateStored)}";
-                _detailDescText.text = role == AutomationBotRole.Scraper
-                    ? "Step 1: Flies to hull barnacles and saws them loose onto the dry-dock floor."
-                    : (role == AutomationBotRole.Collector
-                        ? "Step 2: Scoops fallen floor piles and stores them inside the Zone Collection Crate."
-                        : "Step 3: Drives from the Zone Crate to the Main Market and sells stored hauls for Gold!");
-                _detailStatBoxText.text = $"Deployed: {owned}  →  {owned + 1}\n3-Step Pipeline: Scraper → Collector → Seller";
-
-                _detailCostRow.SetActive(true);
-                _detailCostText.text = $"{BigNumberFormatter.Format(cost)} G";
-                _detailCostText.color = canAfford ? ColTextDark : ColRedDot;
-
-                _detailActionBtn.interactable = canAfford;
-                _detailActionBtnBg.color = canAfford ? ColOrange : ColTabInactive;
-                _detailActionBtnText.text = role == AutomationBotRole.Scraper ? "Deploy Scraper Bot" : (role == AutomationBotRole.Collector ? "Deploy Collector Bot" : "Deploy Seller Truck");
             }
         }
 
-        private string GetStatDeltaSummary(DiverStatType type, int lv, bool maxed)
+        private void SetRowAction(UpgradeRow row, string cost, string action, bool enabled)
         {
-            if (maxed) return "Maximum upgrade level reached!";
-            return type switch
+            row.Cost.text = cost;
+            row.Cost.color = enabled ? ColTextDark : ColTextMuted;
+            row.ActionText.text = action;
+            row.Action.interactable = enabled;
+        }
+
+        private string GetStatDeltaSummary(DiverStatType type, int level, bool maxed)
+        {
+            int nextLevel = maxed ? level : level+1;
+            switch (type)
             {
-                DiverStatType.BagCapacity => $"Bag Capacity:  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.48, lv)))}  →  {BigNumberFormatter.Format(Math.Round(45.0 * Math.Pow(1.48, lv + 1)))}",
-                DiverStatType.WorkBoots => $"Walk Speed:  {1f + lv * 0.09f:F2}x  →  {1f + (lv + 1) * 0.09f:F2}x",
-                _ => $"Sell Value:  {1f + lv * 0.22f:F2}x  →  {1f + (lv + 1) * 0.22f:F2}x"
-            };
+                case DiverStatType.BagCapacity:
+                    double nextBag = Math.Round(45.0*Math.Pow(1.48,nextLevel)*economy.ZoneBagBonus);
+                    return $"Bag capacity   {BigNumberFormatter.Format(economy.MaxBagCapacity)} → {BigNumberFormatter.Format(nextBag)} shells";
+                case DiverStatType.WorkBoots:
+                    float nextSpeed = (1f+nextLevel*.09f)*economy.ZoneSpeedBonus*economy.DrinkPermanentSpeedBonus;
+                    float nextJump = 1f+nextLevel*.05f;
+                    return $"Walk speed   {economy.MoveSpeedMultiplier:F2}× → {nextSpeed:F2}×\nJump   {economy.JumpMultiplier:F2}× → {nextJump:F2}×";
+                default:
+                    float nextGold = (1f+nextLevel*.22f)*economy.ZoneGoldBonus*economy.FigurineGoldBonus;
+                    return $"Sell value   {economy.GoldValueMultiplier:F2}× → {nextGold:F2}×";
+            }
         }
 
         private bool IsEquipped(int index) => index < economy.ToolCount
@@ -860,7 +757,7 @@ namespace Barnacle.UI
             else if (_shopTab == 1)
             {
                 if (!economy.IsToolUnlocked(_selectedNode)) economy.TryUnlockTool(_selectedNode);
-                else if (IsEquipped(_selectedNode)) economy.TryUpgradeGear(_selectedNode);
+                else if (IsEquipped(_selectedNode)) return;
                 else if (_selectedNode >= economy.ToolCount) economy.EquipCollector(_selectedNode);
                 else toolController?.TryEquipTier(_selectedNode);
             }
@@ -869,7 +766,7 @@ namespace Barnacle.UI
                 if (_selectedNode <= economy.MaxUnlockedBayIndex && barnacleField != null && barnacleField.GetBayStats(_selectedNode).IsCleared)
                 {
                     economy.SetShopOpen(false);
-                    bayDirector?.TriggerManualDepartureOfClearedBay();
+                    bayDirector?.TryRespawnClearedBay(_selectedNode);
                 }
             }
             else
@@ -1241,148 +1138,206 @@ namespace Barnacle.UI
             var closeTxt = CreateText("X", closeImg.transform, "X", 18, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
             Stretch(closeTxt.rectTransform);
 
-            // Left Circular Node Grid Area (up to 8 circular upgrade nodes)
-            var gridBg = CreateImage("NodeGridInset", mainCard, _sprites.RoundedCard, ColParchment,
-                new Vector2(0, 0), new Vector2(0, 1), new Vector2(28, 52), new Vector2(582, -130));
-            gridBg.type = Image.Type.Sliced;
-            gridBg.rectTransform.offsetMin = new Vector2(28, 54);
-            gridBg.rectTransform.offsetMax = new Vector2(610, -76);
-
-            _nodeWidgets = new NodeWidget[12];
-            for (int i = 0; i < 12; i++)
-            {
-                int col = i % 4;
-                int row = i / 4;
-                float x = 14f + col * 140f;
-                float y = -24f - row * 156f;
-                _nodeWidgets[i] = BuildCircularNodeWidget(gridBg.transform, i, new Vector2(x, y));
-            }
-
-            // Right Details Inspector Card (Quadrillion Carrots signature inspector!)
-            var inspector = CreateImage("DetailsInspector", mainCard, _sprites.RoundedCard, ColParchment,
-                new Vector2(1, 0), new Vector2(1, 1), Vector2.zero, Vector2.zero);
-            inspector.type = Image.Type.Sliced;
-            inspector.rectTransform.offsetMin = new Vector2(-390, 54);
-            inspector.rectTransform.offsetMax = new Vector2(-28, -76);
-
-            _detailBadgeCircle = CreateImage("DetailBadge", inspector.transform, _sprites.Circle, ColTeal,
-                new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -24), new Vector2(80, 80));
-            _detailBadgeText = CreateText("BadgeTxt", _detailBadgeCircle.transform, "PWR", 24, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
-            Stretch(_detailBadgeText.rectTransform);
-
-            _detailTitleText = CreateText("DetailTitle", inspector.transform, "Grip & Power", 23, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
-            _detailTitleText.rectTransform.anchorMin = new Vector2(0, 1);
-            _detailTitleText.rectTransform.anchorMax = new Vector2(1, 1);
-            _detailTitleText.rectTransform.offsetMin = new Vector2(16, -142);
-            _detailTitleText.rectTransform.offsetMax = new Vector2(-16, -110);
-
-            _detailSubText = CreateText("DetailSub", inspector.transform, "Level 0 / 20", 14, FontStyle.Bold, ColOrange, TextAnchor.MiddleCenter);
-            _detailSubText.rectTransform.anchorMin = new Vector2(0, 1);
-            _detailSubText.rectTransform.anchorMax = new Vector2(1, 1);
-            _detailSubText.rectTransform.offsetMin = new Vector2(16, -166);
-            _detailSubText.rectTransform.offsetMax = new Vector2(-16, -144);
-
-            _detailDescText = CreateText("DetailBody", inspector.transform, "", 15, FontStyle.Normal, ColTextMuted, TextAnchor.UpperCenter);
-            _detailDescText.rectTransform.anchorMin = new Vector2(0, 1);
-            _detailDescText.rectTransform.anchorMax = new Vector2(1, 1);
-            _detailDescText.rectTransform.offsetMin = new Vector2(22, -238);
-            _detailDescText.rectTransform.offsetMax = new Vector2(-22, -172);
-
-            // Stat comparison box
-            var statBox = CreateImage("StatBox", inspector.transform, _sprites.RoundedCard, ColCream,
-                new Vector2(0, 1), new Vector2(1, 1), Vector2.zero, Vector2.zero);
-            statBox.type = Image.Type.Sliced;
-            statBox.rectTransform.offsetMin = new Vector2(20, -326);
-            statBox.rectTransform.offsetMax = new Vector2(-20, -248);
-            _detailStatBoxText = CreateText("StatTxt", statBox.transform, "", 15, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
-            SetRect(_detailStatBoxText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12, 6), new Vector2(-24, -12));
-
-            // Cost Pill Row
-            var costRow = CreateImage("CostRow", inspector.transform, _sprites.Pill, ColCream,
-                new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 92), new Vector2(210, 40));
-            costRow.type = Image.Type.Sliced;
-            _detailCostRow = costRow.gameObject;
-            var cCoin = CreateImage("CostCoin", costRow.transform, _sprites.Circle, ColGold,
-                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(24, 24));
-            var cCoinG = CreateText("G", cCoin.transform, "G", 13, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
-            Stretch(cCoinG.rectTransform);
-            _detailCostText = CreateText("CostVal", costRow.transform, "35 G", 19, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
-            SetRect(_detailCostText.rectTransform, Vector2.zero, Vector2.one, new Vector2(36, 0), new Vector2(-44, 0));
-
-            // Big Purchase / Equip Action Button
-            _detailActionBtnBg = CreateImage("ActionBtn", inspector.transform, _sprites.Pill, ColOrange,
-                new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 22), new Vector2(280, 54));
-            _detailActionBtnBg.type = Image.Type.Sliced;
-            _detailActionBtn = _detailActionBtnBg.gameObject.AddComponent<Button>();
-            _detailActionBtn.onClick.AddListener(ExecuteSelectedAction);
-            _detailActionBtnText = CreateText("BtnTxt", _detailActionBtnBg.transform, "Purchase", 19, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
-            Stretch(_detailActionBtnText.rectTransform);
+            BuildOverviewPanel(mainCard);
+            BuildEquipmentPanel(mainCard);
 
             // Bottom subtle hotkey hint footer
-            var footer = CreateText("ShopFooter", mainCard, "[Q / E] Switch Tab   ·   [Click] Select   ·   [Space] Purchase   ·   [Tab / Esc] Back",
+            var footer = _shopFooterText = CreateText("ShopFooter", mainCard, "[Q / E] Switch Tab   ·   [Click] Select   ·   [Space] Purchase   ·   [Tab / Esc] Back",
                 13, FontStyle.Bold, ColTextMuted, TextAnchor.MiddleCenter);
             SetRect(footer.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 14), new Vector2(0, 26));
 
             _shopRoot.SetActive(false);
         }
 
-        private NodeWidget BuildCircularNodeWidget(Transform parent, int idx, Vector2 pos)
+        private void BuildEquipmentPanel(Transform parent)
         {
-            var root = CreateRect($"UpgradeNode_{idx}", parent, new Vector2(0, 1), new Vector2(0, 1), pos, new Vector2(138, 142));
-
-            // Selection Orange Halo Ring
-            var selRing = CreateImage("SelectionHalo", root, _sprites.Circle, ColOrange, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -2), new Vector2(104, 104));
-
-            // Track ring behind radial fill
-            CreateImage("TrackRing", root, _sprites.ProgressRing, ColTrack, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -6), new Vector2(96, 96));
-
-            // Radial 360 Progress Ring (signature Quadrillion Carrots circular level indicator!)
-            var progRing = CreateImage("ProgressRing", root, _sprites.ProgressRing, ColTeal, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -6), new Vector2(96, 96));
-            progRing.type = Image.Type.Filled;
-            progRing.fillMethod = Image.FillMethod.Radial360;
-            progRing.fillOrigin = (int)Image.Origin360.Top;
-            progRing.fillClockwise = true;
-            progRing.fillAmount = 0f;
-
-            // Inner cream circle button
-            var inner = CreateImage("InnerCircle", root, _sprites.Circle, ColCream, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -17), new Vector2(74, 74));
-            var btn = root.gameObject.AddComponent<Button>();
-            btn.targetGraphic = inner;
-            btn.onClick.AddListener(() =>
+            Vector2 top = new(0, 1);
+            var panel = CreateRect("Equipment", parent, Vector2.zero, Vector2.one, new Vector2(28, 54), new Vector2(-28, -76));
+            panel.offsetMax = new Vector2(-28, -76);
+            _equipmentPanel = panel.gameObject;
+            var portrait = CreateImage("Portrait", panel, _sprites.RoundedCard, ColParchment, top, top, Vector2.zero, new Vector2(300, 365));
+            portrait.type = Image.Type.Sliced;
+            _equipmentPreview = CreateRect("Model", portrait.transform, top, top, new Vector2(12, -8), new Vector2(276, 236)).gameObject.AddComponent<RawImage>();
+            _equipmentPreview.raycastTarget = false;
+            _equipmentName = EquipmentText("Name", portrait.transform, 22, new Vector2(12, -245), new Vector2(276, 32));
+            _equipmentStatus = EquipmentText("Status", portrait.transform, 15, new Vector2(12, -280), new Vector2(276, 28));
+            _equipButton = EquipmentButton(portrait.transform, new Vector2(16, -315), new Vector2(268, 38), ExecuteSelectedAction, out _equipLabel);
+            string[] icons = { "◆", "◉", "»", "↔" };
+            for (int i = 0; i < WorkshopCatalog.StatCount; i++)
             {
-                if (_selectedNode == idx) ExecuteSelectedAction();
-                else _selectedNode = idx;
-            });
-
-            var centerTag = CreateText("Tag", inner.transform, "PWR", 20, FontStyle.Bold, ColTextDark, TextAnchor.MiddleCenter);
-            Stretch(centerTag.rectTransform);
-
-            // Bottom fraction pill (e.g., "2/12" or "MAX")
-            var pill = CreateImage("CountPill", root, _sprites.Pill, ColDarkPill, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -86), new Vector2(68, 22));
-            pill.type = Image.Type.Sliced;
-            var pillTxt = CreateText("PillTxt", pill.transform, "0/12", 11, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
-            Stretch(pillTxt.rectTransform);
-
-            // Label underneath
-            var lbl = CreateText("Label", root, "Upgrade", 13, FontStyle.Bold, ColTextDark, TextAnchor.UpperCenter);
-            SetRect(lbl.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 0), new Vector2(0, 30));
-
-            // Red affordable notification dot on top-right
-            var dot = CreateImage("RedDot", root, _sprites.Circle, ColRedDot, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-18, -8), new Vector2(16, 16));
-            dot.gameObject.SetActive(false);
-
-            return new NodeWidget
+                var stat = (WorkshopCatalog.GearStat)i;
+                var row = CreateImage("Stat_" + stat, panel, _sprites.RoundedCard, ColParchment, top, top,
+                    new Vector2(316, -i * 91), new Vector2(648, 82));
+                row.type = Image.Type.Sliced;
+                var icon = EquipmentText("Icon", row.transform, 26, new Vector2(8, -12), new Vector2(44, 56));
+                icon.text = icons[i];
+                icon.color = ColTeal;
+                _gearStatLabels[i] = EquipmentText("Stat", row.transform, 18, new Vector2(62, -6), new Vector2(218, 34), TextAnchor.MiddleLeft);
+                _gearStatValues[i] = EquipmentText("Comparison", row.transform, 17, new Vector2(62, -42), new Vector2(335, 32), TextAnchor.MiddleLeft);
+                _gearStatCosts[i] = EquipmentText("Cost", row.transform, 16, new Vector2(400, -4), new Vector2(232, 28));
+                _gearStatButtons[i] = EquipmentButton(row.transform, new Vector2(400, -35), new Vector2(232, 38),
+                    () => economy.TryUpgradeGear(_selectedNode, stat), out _);
+            }
+            for (int i = 0; i < _gearCards.Length; i++)
             {
-                Root = root.gameObject,
-                Button = btn,
-                SelectionRing = selRing,
-                ProgressRing = progRing,
-                InnerCircle = inner,
-                CenterTag = centerTag,
-                BottomPillText = pillTxt,
-                LabelText = lbl,
-                RedDot = dot.gameObject
-            };
+                int index = i;
+                var card = CreateImage("Gear_" + i, panel, _sprites.RoundedCard, ColParchment, top, top,
+                    new Vector2(i * 121, -380), new Vector2(115, 118));
+                card.type = Image.Type.Sliced;
+                var button = card.gameObject.AddComponent<Button>();
+                button.onClick.AddListener(() => _selectedNode = index);
+                _gearCards[i] = card;
+                _gearThumbnails[i] = CreateRect("Model", card.transform, top, top, new Vector2(4, -4), new Vector2(107, 76)).gameObject.AddComponent<RawImage>();
+                _gearThumbnails[i].raycastTarget = false;
+                _gearLabels[i] = EquipmentText("Name", card.transform, 14, new Vector2(3, -81), new Vector2(109, 34));
+            }
+            _equipmentPanel.SetActive(false);
+        }
+
+        private Text EquipmentText(string name, Transform parent, int size, Vector2 pos, Vector2 dimensions,
+            TextAnchor alignment = TextAnchor.MiddleCenter)
+        {
+            var text = CreateText(name, parent, "", size, FontStyle.Bold, ColTextDark, alignment);
+            SetRect(text.rectTransform, new Vector2(0, 1), new Vector2(0, 1), pos, dimensions);
+            return text;
+        }
+
+        private Button EquipmentButton(Transform parent, Vector2 pos, Vector2 size, UnityEngine.Events.UnityAction click, out Text label)
+        {
+            var image = CreateImage("Action", parent, _sprites.RoundedCard, ColTeal, new Vector2(0, 1), new Vector2(0, 1), pos, size);
+            image.type = Image.Type.Sliced;
+            var button = image.gameObject.AddComponent<Button>();
+            button.onClick.AddListener(click);
+            label = CreateText("Label", image.transform, "Upgrade", 17, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            Stretch(label.rectTransform);
+            return button;
+        }
+
+        private void RefreshEquipmentPanel()
+        {
+            int idx = Mathf.Clamp(_selectedNode, 0, economy.GearCount - 1);
+            _selectedNode = idx;
+            var catalog = WorkshopCatalog.Current;
+            var current = economy.Gear(idx);
+            bool unlocked = economy.IsToolUnlocked(idx);
+            bool equipped = IsEquipped(idx);
+            for (int i = 0; i < _gearCards.Length; i++)
+            {
+                if (_gearImages[i] == null && toolController != null)
+                    _gearImages[i] = CaptureEquipment(toolController.EquipmentModel(i));
+                _gearThumbnails[i].texture = _gearImages[i];
+                _gearLabels[i].text = catalog.gear[i].Tag + "\n" + (IsEquipped(i) ? "EQUIPPED" :
+                    economy.IsToolUnlocked(i) ? "OWNED" : BigNumberFormatter.Format(economy.GetToolCost(i)) + " G");
+                _gearCards[i].color = i == idx ? ColGold : ColParchment;
+            }
+            _equipmentPreview.texture = _gearImages[idx];
+            _equipmentName.text = current.Name;
+            _equipmentStatus.text = equipped ? "EQUIPPED" : unlocked ? "OWNED" : "LOCKED";
+            if(idx>=economy.ToolCount && economy.RecoveredModules>0) _equipmentStatus.text += $" · +{economy.RecoveredModules*8}% cache reach";
+            _equipLabel.text = equipped ? "Equipped" : unlocked ? "Equip" : "Buy  " + BigNumberFormatter.Format(current.Price) + " G";
+            _equipButton.interactable = !equipped && (unlocked || economy.Gold >= current.Price);
+            for (int j = 0; j < WorkshopCatalog.StatCount; j++)
+            {
+                var stat = (WorkshopCatalog.GearStat)j;
+                var config = catalog.UpgradeFor(idx, stat);
+                int level = economy.Rank(idx, stat);
+                bool maxed = economy.IsGearStatMaxed(idx, stat);
+                double cost = economy.WorkshopCost(idx, stat);
+                string unit = catalog.StatUnit(idx, stat);
+                string format = unit == "shells" ? "0" : "0.00";
+                float value = current.Value(stat);
+                float next = economy.Gear(idx, stat).Value(stat);
+                _gearStatLabels[j].text = catalog.upgrades[idx].Name(stat) + (config.MaxLevel == 0 ? "  ·  One hit" : $"  {level}/{config.MaxLevel}");
+                _gearStatValues[j].text = maxed || !unlocked ? $"{value.ToString(format)} {unit}" :
+                    $"{value.ToString(format)}  →  {next.ToString(format)} {unit}";
+                _gearStatCosts[j].text = !unlocked ? "Buy equipment first" : maxed ? "MAX LEVEL" :
+                    $"{BigNumberFormatter.Format(cost)} G" + (economy.Gold < cost ? "  ·  Need gold" : "");
+                _gearStatCosts[j].color = unlocked && !maxed && economy.Gold < cost ? ColRedDot : ColTextDark;
+                _gearStatButtons[j].interactable = economy.CanUpgradeGear(idx, stat);
+                _gearStatButtons[j].GetComponentInChildren<Text>().text = config.MaxLevel == 0 ? "FULL POWER" : maxed ? "MAX" : "Upgrade";
+            }
+        }
+
+        private RenderTexture CaptureEquipment(Transform model)
+        {
+            if (model == null) return null;
+            var stage = new GameObject("Equipment preview stage");
+            stage.transform.position = new Vector3(0, -10000, 0);
+            var camera = new GameObject("Equipment preview camera").AddComponent<Camera>();
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = ColParchment;
+            camera.orthographic = true;
+            camera.cullingMask = 1 << 31;
+            camera.nearClipPlane = .01f;
+            camera.farClipPlane = 100;
+            var bounds = new Bounds();
+            bool hasBounds = false;
+            foreach (var filter in model.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var source = filter.GetComponent<MeshRenderer>();
+                if (source == null || filter.sharedMesh == null) continue;
+                var copy = new GameObject(filter.name) { layer = 31 };
+                copy.transform.SetParent(stage.transform, false);
+                var matrix = model.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                copy.transform.localPosition = matrix.GetColumn(3);
+                copy.transform.localRotation = matrix.rotation;
+                copy.transform.localScale = matrix.lossyScale;
+                copy.AddComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
+                var renderer = copy.AddComponent<MeshRenderer>();
+                renderer.sharedMaterials = source.sharedMaterials;
+                if (!hasBounds) { bounds = renderer.bounds; hasBounds = true; }
+                else bounds.Encapsulate(renderer.bounds);
+            }
+            var texture = new RenderTexture(384, 320, 24) { name = "Workshop portrait" };
+            float extent = Mathf.Max(.05f, bounds.extents.magnitude);
+            Vector3 direction = new(1f, .8f, .65f);
+            camera.transform.position = bounds.center + direction.normalized * (extent * 3 + 1);
+            camera.transform.LookAt(bounds.center);
+            camera.aspect = texture.width / (float)texture.height;
+            Vector3 right = camera.transform.right, up = camera.transform.up;
+            Vector3 half = bounds.extents;
+            float horizontal = Mathf.Abs(right.x)*half.x + Mathf.Abs(right.y)*half.y + Mathf.Abs(right.z)*half.z;
+            float vertical = Mathf.Abs(up.x)*half.x + Mathf.Abs(up.y)*half.y + Mathf.Abs(up.z)*half.z;
+            camera.orthographicSize = Mathf.Max(vertical, horizontal / camera.aspect, .05f) * 1.12f;
+            camera.farClipPlane = extent * 8 + 5;
+            camera.targetTexture = texture;
+            camera.Render();
+            camera.targetTexture = null;
+            stage.SetActive(false);
+            Destroy(stage);
+            Destroy(camera.gameObject);
+            return texture;
+        }
+
+        private void BuildOverviewPanel(Transform parent)
+        {
+            Vector2 top = new(0,1);
+            var panel = CreateRect("UpgradeRows", parent, Vector2.zero, Vector2.one, new Vector2(28,54), Vector2.zero);
+            panel.offsetMax = new Vector2(-28,-76);
+            _overviewPanel = panel.gameObject;
+            for (int i = 0; i < _overviewRows.Length; i++)
+            {
+                int index = i;
+                var card = CreateImage("UpgradeRow_"+i, panel, _sprites.RoundedCard, ColParchment,
+                    top, top, new Vector2(0,-i*83), new Vector2(964,74));
+                card.type = Image.Type.Sliced;
+                var iconBg = CreateImage("Icon", card.transform, _sprites.RoundedCard, ColTeal,
+                    top, top, new Vector2(12,-9), new Vector2(64,56));
+                iconBg.type = Image.Type.Sliced;
+                var icon = CreateText("Tag", iconBg.transform, "", 16, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+                Stretch(icon.rectTransform);
+                var title = EquipmentText("Title", card.transform, 19, new Vector2(94,-5), new Vector2(590,28), TextAnchor.MiddleLeft);
+                var values = EquipmentText("Values", card.transform, 16, new Vector2(94,-35), new Vector2(560,58), TextAnchor.UpperLeft);
+                var cost = EquipmentText("Cost", card.transform, 15, new Vector2(675,-3), new Vector2(275,25));
+                var action = EquipmentButton(card.transform, new Vector2(730,-31), new Vector2(210,36), () =>
+                {
+                    _selectedNode = index;
+                    ExecuteSelectedAction();
+                }, out var actionText);
+                _overviewRows[i] = new UpgradeRow { Root = card.rectTransform, Icon = icon, Title = title,
+                    Values = values, Cost = cost, Action = action, ActionText = actionText };
+            }
         }
 
         // =========================================================================

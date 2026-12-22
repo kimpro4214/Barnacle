@@ -245,23 +245,17 @@ namespace Barnacle.Editor
             var merchantNpc = merchantGo.AddComponent<DockMerchantNpc>();
             merchantNpc.WireReferences(playerGo.transform, economy, merchantGo.transform);
 
-            DockSellHopper z1Sell = CreateModeledSellBin("Zone1_MainMarketSellBin", new Vector3(-4.8f, 1.05f, -1.2f), 0, 5.0f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat);
-            DockSellHopper z2Sell = CreateModeledSellBin("Zone2_SellBin", new Vector3(5.0f, 1.05f, 44.0f), 1, 5.2f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat);
-            DockSellHopper z3Sell = CreateModeledSellBin("Zone3_SellBin", new Vector3(5.0f, 1.05f, 110.0f), 2, 5.5f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat);
-            DockSellHopper z4Sell = CreateModeledSellBin("Zone4_SellBin", new Vector3(5.0f, 1.05f, 182.0f), 3, 5.5f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat);
-            DockSellHopper z5Sell = CreateModeledSellBin("Zone5_WhaleSellBin", new Vector3(5.0f, 1.05f, 260.0f), 4, 5.8f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat);
-            DockSellHopper z6Sell = CreateModeledSellBin("Zone6_CruiseSellBin", new Vector3(5.0f, 1.05f, 344.0f), 5, 6.2f, playerGo.transform, vitals, economy, pickupSystem, goldBeaconMat);
+            DockSellHopper z1Sell = CreateModeledSellBin("Zone1_MainMarketSellBin", new Vector3(-4.8f, 1.05f, -1.2f), 0, 5.0f, playerGo.transform, vitals, economy, pickupSystem);
+            DockSellHopper z2Sell = CreateModeledSellBin("Zone2_SellBin", new Vector3(5.0f, 1.05f, 44.0f), 1, 5.2f, playerGo.transform, vitals, economy, pickupSystem);
+            DockSellHopper z3Sell = CreateModeledSellBin("Zone3_SellBin", new Vector3(5.0f, 1.05f, 110.0f), 2, 5.5f, playerGo.transform, vitals, economy, pickupSystem);
+            DockSellHopper z4Sell = CreateModeledSellBin("Zone4_SellBin", new Vector3(5.0f, 1.05f, 182.0f), 3, 5.5f, playerGo.transform, vitals, economy, pickupSystem);
+            DockSellHopper z5Sell = CreateModeledSellBin("Zone5_WhaleSellBin", new Vector3(5.0f, 1.05f, 260.0f), 4, 5.8f, playerGo.transform, vitals, economy, pickupSystem);
+            DockSellHopper z6Sell = CreateModeledSellBin("Zone6_CruiseSellBin", new Vector3(5.0f, 1.05f, 344.0f), 5, 6.2f, playerGo.transform, vitals, economy, pickupSystem);
 
             var bellGo = new GameObject("DepartureApprovalBell");
             bellGo.transform.position = new Vector3(-5.2f, 1.05f, -8.0f);
             InstantiatePrefab("Assets/RPGPP_LT/Prefabs/Props/Containers/rpgpp_lt_barrel_01.prefab", bellGo.transform, "BellStandBarrel", Vector3.zero, Quaternion.identity, Vector3.one * 1.15f, true);
-            var bellBeacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            bellBeacon.name = "BrassBellBeacon";
-            bellBeacon.transform.SetParent(bellGo.transform, false);
-            bellBeacon.transform.localPosition = new Vector3(0, 1.55f, 0);
-            bellBeacon.transform.localScale = Vector3.one * 0.45f;
-            Object.DestroyImmediate(bellBeacon.GetComponent<Collider>());
-            bellBeacon.GetComponent<MeshRenderer>().sharedMaterial = goldBeaconMat;
+
 
             // 7. 6-Zone Hardcore 10-Hour Shipyard Targets (Including REAL Modeled Whale + REAL 27k-Tri Cruise Liner!)
             GameObject yachtPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JC_LP_MegaCity/Prefabs/Vehicles/SM_Vehicles_ Yacht.prefab");
@@ -284,11 +278,8 @@ namespace Barnacle.Editor
                     HullHalfWidth = 2.35f,
                     HullDepth = 2.50f,
                     HullHalfLength = 7.0f,
-                    VisualBarnacleCount = 2600,
-                    CrustLayers = 1,
                     CountWeightPerBarnacle = 1,
                     GoldPerBarnacle = 1,
-                    BarnacleHp = 4.6f,
                     ScaleMin = 0.22f,
                     ScaleMax = 0.34f,
                     ClearBonusGold = 450,
@@ -296,7 +287,7 @@ namespace Barnacle.Editor
                     LockedBuoyBarrier = null,
                     BaySellHopper = z1Sell
                 },
-                // ZONE 2: Twin Trawler Yard (5,200 patches x 2 crust layers = 10,400 fast pops!)
+                // ZONE 2: Twin Trawler Yard (10,400 individual shells)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 2 (Twin Trawler Yard)",
@@ -309,11 +300,8 @@ namespace Barnacle.Editor
                     HullHalfWidth = 2.95f,
                     HullDepth = 2.85f,
                     HullHalfLength = 8.4f,
-                    VisualBarnacleCount = 5200,
-                    CrustLayers = 2,
                     CountWeightPerBarnacle = 1,
                     GoldPerBarnacle = 3,
-                    BarnacleHp = 4.5f,
                     ScaleMin = 0.25f,
                     ScaleMax = 0.38f,
                     ClearBonusGold = 4500,
@@ -322,7 +310,7 @@ namespace Barnacle.Editor
                     BaySellHopper = z2Sell,
                     ExtraVesselOffsets = new[] { new Vector3(22.0f, 0f, 0f) }
                 },
-                // ZONE 3: Freighter Dry-Dock (9,500 patches x 18 layers = 171,000 1-hit pops!)
+                // ZONE 3: Freighter Dry-Dock (15,000 individual shells per berth)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 3 (Freighter Dry-Dock)",
@@ -335,11 +323,8 @@ namespace Barnacle.Editor
                     HullHalfWidth = 5.55f,
                     HullDepth = 5.00f,
                     HullHalfLength = 18.2f,
-                    VisualBarnacleCount = 9500,
-                    CrustLayers = 18,
                     CountWeightPerBarnacle = 1,
                     GoldPerBarnacle = 12,
-                    BarnacleHp = 10.0f,
                     ScaleMin = 0.32f,
                     ScaleMax = 0.48f,
                     ClearBonusGold = 55000,
@@ -347,7 +332,7 @@ namespace Barnacle.Editor
                     LockedBuoyBarrier = hooks.Gate2,
                     BaySellHopper = z3Sell
                 },
-                // ZONE 4: Mega Cargo Terminal — HUGE Super Container Ship (14,500 patches x 24 layers = 348,000 1-hit pops!)
+                // ZONE 4: Mega Cargo Terminal (20,000 individual shells per berth)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 4 (Mega Cargo Terminal)",
@@ -360,11 +345,8 @@ namespace Barnacle.Editor
                     HullHalfWidth = 8.1f,
                     HullDepth = 6.75f,
                     HullHalfLength = 26.5f,
-                    VisualBarnacleCount = 14500,
-                    CrustLayers = 24,
                     CountWeightPerBarnacle = 1,
                     GoldPerBarnacle = 50,
-                    BarnacleHp = 22.0f,
                     ScaleMin = 0.36f,
                     ScaleMax = 0.54f,
                     ClearBonusGold = 450000,
@@ -372,7 +354,7 @@ namespace Barnacle.Editor
                     LockedBuoyBarrier = hooks.Gate3,
                     BaySellHopper = z4Sell
                 },
-                // ZONE 5: COLOSSAL 45-METER MODELED WHALE SANCTUARY (18,500 patches x 24 layers = 444,000 1-hit pops!)
+                // ZONE 5: Whale Sanctuary (26,000 individual shells per berth)
                 new HarborBayDirector.BayConfig
                 {
                     BayName = "Zone 5 (Whale Sanctuary)",
@@ -385,11 +367,8 @@ namespace Barnacle.Editor
                     HullHalfWidth = 10.5f,
                     HullDepth = 7.0f,
                     HullHalfLength = 23.0f,
-                    VisualBarnacleCount = 18500,
-                    CrustLayers = 24,
                     CountWeightPerBarnacle = 1,
                     GoldPerBarnacle = 220,
-                    BarnacleHp = 45.0f,
                     ScaleMin = 0.34f,
                     ScaleMax = 0.54f,
                     ClearBonusGold = 3200000,
@@ -410,11 +389,8 @@ namespace Barnacle.Editor
                     HullHalfWidth = 8.6f,
                     HullDepth = 11.4f,
                     HullHalfLength = 50.0f,
-                    VisualBarnacleCount = 26000,
-                    CrustLayers = 28,
                     CountWeightPerBarnacle = 1,
                     GoldPerBarnacle = 1000,
-                    BarnacleHp = 90.0f,
                     ScaleMin = 0.44f,
                     ScaleMax = 0.68f,
                     ClearBonusGold = 25000000,
@@ -433,7 +409,7 @@ namespace Barnacle.Editor
                 barnacleField, pickupSystem, economy, playerCtrl, vitals);
 
             var departureBell = bellGo.AddComponent<DepartureBellInteractable>();
-            departureBell.WireReferences(playerGo.transform, bayDirector, economy, bellBeacon.transform);
+            departureBell.WireReferences(playerGo.transform, bayDirector, economy, null);
 
             // 8. 3-Role Automation Bot Manager wired with REAL MODELED 3D ROBOT PREFABS!
             GameObject sawBotPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Sci-Fi RTS pack/Prefabs/Drone_Saw_Full.prefab");
@@ -533,7 +509,7 @@ namespace Barnacle.Editor
 
         private static DockSellHopper CreateModeledSellBin(
             string name, Vector3 pos, int bayIdx, float radius,
-            Transform player, HarborVitalsAndBag vitals, HarborEconomyManager econ, BarnaclePickupSystem pickup, Material beaconMat)
+            Transform player, HarborVitalsAndBag vitals, HarborEconomyManager econ, BarnaclePickupSystem pickup)
         {
             var go = new GameObject(name);
             go.transform.position = pos;
@@ -541,20 +517,14 @@ namespace Barnacle.Editor
             // Real Modeled Crate + Barrel Sell Station!
             InstantiatePrefab("Assets/RPGPP_LT/Prefabs/Props/Containers/rpgpp_lt_crate_01.prefab", go.transform, "SellCrateVisual", Vector3.zero, Quaternion.identity, Vector3.one * 1.45f, true);
 
-            var beacon = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            beacon.name = "SellBeaconHalo";
-            beacon.transform.SetParent(go.transform, false);
-            beacon.transform.localPosition = new Vector3(0, 1.55f, 0);
-            beacon.transform.localScale = new Vector3(0.85f, 0.08f, 0.85f);
-            Object.DestroyImmediate(beacon.GetComponent<Collider>());
-            beacon.GetComponent<MeshRenderer>().sharedMaterial = beaconMat;
+
 
             var recv = new GameObject("SuctionReceiver");
             recv.transform.SetParent(go.transform, false);
             recv.transform.localPosition = new Vector3(0, 1.25f, 0);
 
             var hopper = go.AddComponent<DockSellHopper>();
-            hopper.WireReferences(bayIdx, radius, player, vitals, econ, pickup, beacon.transform, recv.transform);
+            hopper.WireReferences(bayIdx, radius, player, vitals, econ, pickup, null, recv.transform);
             EditorUtility.SetDirty(hopper);
             return hopper;
         }

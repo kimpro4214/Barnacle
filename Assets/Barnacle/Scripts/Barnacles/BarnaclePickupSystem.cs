@@ -18,7 +18,8 @@ namespace Barnacle.Barnacles
 
     public class BarnaclePickupSystem : MonoBehaviour
     {
-        private const int MaxPickups = 1800;
+        private const int SlotsPerZone = 400;
+        private const int MaxPickups = SlotsPerZone * Barnacle.Core.HarborEconomyManager.MaxZones;
         private const int MaxDeliverStreams = 280;
         private const int VoicePoolSize = 10;
         private const float MinPopSoundInterval = 0.036f;
@@ -40,6 +41,7 @@ namespace Barnacle.Barnacles
             public Quaternion Rotation;
             public Vector3 AngularVel;
             public float Scale;
+            public float UnitScale;
             public float Age;
             public int Zone;
             public float FloorY;
@@ -68,7 +70,14 @@ namespace Barnacle.Barnacles
         private readonly DeliverParticle[] _deliverParticles = new DeliverParticle[MaxDeliverStreams];
         private readonly Matrix4x4[] _batchMatrices = new Matrix4x4[1023];
         private readonly Vector4[] _batchColors = new Vector4[1023];
-        private int _nextPickupSlot;
+        private readonly int[] _zoneNextSlot = new int[Barnacle.Core.HarborEconomyManager.MaxZones];
+        private readonly List<ScrapedBarnacleDrop>[] _zoneDrops = CreateZoneBuffers();
+        private static List<ScrapedBarnacleDrop>[] CreateZoneBuffers()
+        {
+            var buffers=new List<ScrapedBarnacleDrop>[Barnacle.Core.HarborEconomyManager.MaxZones];
+            for(int i=0;i<buffers.Length;i++) buffers[i]=new List<ScrapedBarnacleDrop>(512);
+            return buffers;
+        }
         private int _nextDeliverSlot;
 
         private Mesh _mesh;
@@ -80,6 +89,7 @@ namespace Barnacle.Barnacles
         private AudioSource[] _voices;
         private int _nextVoice;
         private AudioClip _popClip;
+        private AudioClip _contactClip;
         private AudioClip _pearlClip;
         private AudioClip _pickupBlipClip;
         private AudioClip _sellCoinClip;
@@ -118,6 +128,7 @@ namespace Barnacle.Barnacles
             };
 
             _popClip = SynthesizeShellPopClip(false);
+            _contactClip = SynthesizeShellContact();
             _pearlClip = SynthesizeShellPopClip(true);
             _pickupBlipClip = SynthesizePickupBlipClip();
             _sellCoinClip = SynthesizeCoinClip();
@@ -151,7 +162,36 @@ namespace Barnacle.Barnacles
                 _lastComboTime = now;
             }
 
-            int spawnCount = Mathf.Min(drops.Count, 36);
+            foreach(var buffer in _zoneDrops) buffer.Clear();
+            foreach(var drop in drops)
+                _zoneDrops[Mathf.Clamp(drop.Zone,0,_zoneDrops.Length-1)].Add(drop);
+            foreach(var buffer in _zoneDrops)
+                if (buffer.Count>0) SpawnZonePiles(buffer);
+
+            if (!playAudio) return;
+
+            if (hitPearl)
+            {
+                PlayVoice(_pearlClip, Random.Range(1.04f, 1.16f), masterSfxVolume * 1.15f);
+                _lastPopTime = now;
+            }
+            else if (now - _lastPopTime >= MinPopSoundInterval)
+            {
+                float step = Mathf.Clamp(ComboCount, 0, 28) * 0.022f;
+                float pitch = Mathf.Clamp(0.92f + step + Random.Range(-0.04f, 0.04f), 0.86f, 1.72f);
+                PlayVoice(_popClip, pitch, masterSfxVolume);
+                _lastPopTime = now;
+            }
+        }
+
+        private static void UpdatePileScale(ref GroundPickup pile)
+        {
+            pile.Scale = Mathf.Clamp(pile.UnitScale*(.80f+.34f*Mathf.Log10(1f+(float)pile.CountWeight)),.055f,1.8f);
+        }
+
+        private void SpawnZonePiles(List<ScrapedBarnacleDrop> drops)
+        {
+            int spawnCount = Mathf.Min(drops.Count, Mathf.RoundToInt(20+12*Mathf.Log10(1+drops.Count)));
 
             for (int i = 0; i < spawnCount; i++)
             {
@@ -166,14 +206,15 @@ namespace Barnacle.Barnacles
                 }
 
                 // At capacity, merge into the closest pile instead of overwriting unsold loot.
-                int slot = _nextPickupSlot;
+                int zone = Mathf.Clamp(d.Zone,0,_zoneDrops.Length-1);
+                int slot = zone*SlotsPerZone+_zoneNextSlot[zone];
                 float best = float.PositiveInfinity;
-                for (int j = 0; j < MaxPickups; j++)
+                for (int j = 0; j < SlotsPerZone; j++)
                 {
-                    int candidate = (_nextPickupSlot + j) % MaxPickups;
+                    int candidate = zone*SlotsPerZone+(_zoneNextSlot[zone]+j)%SlotsPerZone;
                     ref var other = ref _pickups[candidate];
                     if (!other.Active) { slot = candidate; break; }
-                    float distance = (other.Position - d.Position).sqrMagnitude + (other.Zone == d.Zone ? 0 : 1e8f);
+                    float distance = (other.Position - d.Position).sqrMagnitude;
                     if (distance < best) { best = distance; slot = candidate; }
                 }
                 ref GroundPickup p = ref _pickups[slot];
@@ -182,9 +223,10 @@ namespace Barnacle.Barnacles
                     p.CountWeight += d.CountWeight;
                     p.GoldValue += d.GoldValue;
                     p.IsPearl |= d.IsPearl;
+                    UpdatePileScale(ref p);
                     continue;
                 }
-                _nextPickupSlot = (slot + 1) % MaxPickups;
+                _zoneNextSlot[zone] = (slot+1)%SlotsPerZone;
 
                 Vector3 jitter = new Vector3(Random.Range(-0.55f, 0.55f), Random.Range(0.05f, 0.55f), Random.Range(-0.55f, 0.55f));
                 Vector3 startPos = d.Position + d.Normal * 0.12f;
@@ -202,9 +244,9 @@ namespace Barnacle.Barnacles
                 p.Velocity = (d.Normal + jitter).normalized * (popOutSpeed * Random.Range(0.65f, 1.35f));
                 p.Rotation = Random.rotation;
                 p.AngularVel = new Vector3(Random.Range(-240f, 240f), Random.Range(-240f, 240f), Random.Range(-240f, 240f));
-                p.Scale = d.Scale * Mathf.Min(2.6f, .78f + .15f * Mathf.Log(1f + (float)d.CountWeight));
+                p.UnitScale = d.Scale;
                 p.Age = 0f;
-                p.Zone = d.Zone;
+                p.Zone = zone;
                 p.FloorY = floorY;
                 p.HasFloor = hasFloor;
                 p.Settled = false;
@@ -213,22 +255,9 @@ namespace Barnacle.Barnacles
                 p.GoldValue = d.GoldValue;
                 p.IsPearl = d.IsPearl;
                 p.Active = true;
+                UpdatePileScale(ref p);
             }
 
-            if (!playAudio) return;
-
-            if (hitPearl)
-            {
-                PlayVoice(_pearlClip, Random.Range(1.04f, 1.16f), masterSfxVolume * 1.15f);
-                _lastPopTime = now;
-            }
-            else if (now - _lastPopTime >= MinPopSoundInterval)
-            {
-                float step = Mathf.Clamp(ComboCount, 0, 28) * 0.022f;
-                float pitch = Mathf.Clamp(0.92f + step + Random.Range(-0.04f, 0.04f), 0.86f, 1.72f);
-                PlayVoice(_popClip, pitch, masterSfxVolume);
-                _lastPopTime = now;
-            }
         }
 
         public double CollectStroke(Ray ray, float range, float radius, int capacity, Barnacle.Player.HarborVitalsAndBag bag)
@@ -268,12 +297,13 @@ namespace Barnacle.Barnacles
                 p.CountWeight -= count;
                 p.GoldValue -= value;
                 p.Active = p.CountWeight > 0;
+                if (p.Active) UpdatePileScale(ref p);
             }
             if (taken > 0) PlayPickupBlip();
             return taken;
         }
 
-        public int CollectPickupsNearPoint(Vector3 point, float radius, int maxCount, out double goldCollected, out double itemsCollected, out Vector3 lastPos)
+        public int CollectPickupsNearPoint(Vector3 point, float radius, int maxCount, out double goldCollected, out double itemsCollected, out Vector3 lastPos, int zone = -1, double capacity = double.PositiveInfinity)
         {
             goldCollected = 0;
             itemsCollected = 0;
@@ -281,17 +311,21 @@ namespace Barnacle.Barnacles
             int collected = 0;
             float rSq = radius * radius;
 
-            for (int i = 0; i < MaxPickups && collected < maxCount; i++)
+            for (int i = 0; i < MaxPickups && collected < maxCount && itemsCollected < capacity; i++)
             {
-                if (!_pickups[i].Active) continue;
-                if ((_pickups[i].Position - point).sqrMagnitude <= rSq)
-                {
-                    goldCollected += _pickups[i].GoldValue;
-                    itemsCollected += _pickups[i].CountWeight;
-                    lastPos = _pickups[i].Position;
-                    _pickups[i].Active = false;
-                    collected++;
-                }
+                ref var p = ref _pickups[i];
+                if (!p.Active || zone >= 0 && p.Zone != zone) continue;
+                if ((p.Position-point).sqrMagnitude > rSq) continue;
+                double count = System.Math.Min(p.CountWeight,capacity-itemsCollected);
+                double value = p.GoldValue*count/p.CountWeight;
+                goldCollected += value;
+                itemsCollected += count;
+                lastPos = p.Position;
+                p.CountWeight -= count;
+                p.GoldValue -= value;
+                p.Active = p.CountWeight > .0001;
+                if (p.Active) UpdatePileScale(ref p);
+                collected++;
             }
 
             return collected;
@@ -347,6 +381,30 @@ namespace Barnacle.Barnacles
         }
 
         public void PlayWaterSplash() { if (waterSplashClip != null) PlayVoice(waterSplashClip, Random.Range(0.92f, 1.06f), 0.45f); }
+        public void PlayToolContact(int tier)
+        {
+            float now=Time.unscaledTime;
+            if (now-_lastPopTime < .055f) return;
+            _lastPopTime=now;
+            PlayVoice(_contactClip,tier == 0 ? 1f : .84f,masterSfxVolume*.40f);
+        }
+
+        private static AudioClip SynthesizeShellContact()
+        {
+            const int rate=22050;
+            var data=new float[rate/14];
+            var rng=new System.Random(327);
+            for(int i=0;i<data.Length;i++)
+            {
+                float t=i/(float)rate;
+                float crunch=(float)rng.NextDouble()*2-1;
+                data[i]=.6f*crunch*Mathf.Exp(-t*120)+.25f*Mathf.Sin(t*2*Mathf.PI*920)*Mathf.Exp(-t*65);
+            }
+            var clip=AudioClip.Create("Shell scrape and fracture",data.Length,1,rate,false);
+            clip.SetData(data,0);
+            return clip;
+        }
+
         public void PlayUpgradeSound() => PlayVoice(_upgradeClip, Random.Range(0.98f, 1.04f), 0.65f);
         public void PlayShipFoghorn(float pitch = 1.0f) => PlayVoice(_foghornClip, pitch, 0.72f);
         public void PlayContractComplete() => PlayVoice(_fanfareClip, 1.0f, 0.78f);
@@ -366,10 +424,16 @@ namespace Barnacle.Barnacles
         private void PlayVoice(AudioClip clip, float pitch, float volume)
         {
             if (clip == null || _voices == null) return;
-            AudioSource voice = _voices[_nextVoice];
-            _nextVoice = (_nextVoice + 1) % _voices.Length;
-            voice.pitch = pitch;
-            voice.PlayOneShot(clip, volume);
+            for(int i=0;i<_voices.Length;i++)
+            {
+                int index=(_nextVoice+i)%_voices.Length;
+                AudioSource voice=_voices[index];
+                if (voice.isPlaying) continue;
+                _nextVoice=(index+1)%_voices.Length;
+                voice.pitch=pitch;
+                voice.PlayOneShot(clip,volume);
+                return;
+            }
         }
 
         private void Update()
@@ -380,6 +444,9 @@ namespace Barnacle.Barnacles
             double loose = 0;
             int aliveCount = 0;
             int batchIdx = 0;
+            var camera = Camera.main;
+            Vector3 view = camera != null ? camera.transform.position : Vector3.zero;
+            _renderParams.worldBounds = new Bounds(view,Vector3.one*260);
 
             for (int i = 0; i < MaxPickups; i++)
             {
@@ -417,18 +484,20 @@ namespace Barnacle.Barnacles
                 }
                 loose += p.CountWeight;
                 aliveCount++;
+                if ((p.Position-view).sqrMagnitude > 115*115) continue;
                 float glow = p.IsPearl ? 0.95f : (0.18f + 0.10f * Mathf.Sin(Time.time * 4f + i));
                 Vector4 col = p.Color;
                 col.w = glow;
 
-                _batchMatrices[batchIdx] = Matrix4x4.TRS(p.Position, p.Rotation, new Vector3(p.Scale, p.Scale, p.Scale));
-                _batchColors[batchIdx] = col;
-                batchIdx++;
-
-                if (batchIdx == 1023)
+                int pieces = p.Settled ? Mathf.Clamp(1+(int)Mathf.Log10(1+(float)p.CountWeight),1,5) : 1;
+                for (int piece=0;piece<pieces;piece++)
                 {
-                    FlushBatch(batchIdx);
-                    batchIdx = 0;
+                    float angle=(i*1.37f+piece*2.4f);
+                    Vector3 offset=piece==0 ? Vector3.zero : new Vector3(Mathf.Cos(angle),.20f,Mathf.Sin(angle))*p.Scale*.65f;
+                    float scale=p.Scale*(piece==0 ? 1f : .68f);
+                    _batchMatrices[batchIdx]=Matrix4x4.TRS(p.Position+offset,p.Rotation,Vector3.one*scale);
+                    _batchColors[batchIdx++]=col;
+                    if (batchIdx==1023) { FlushBatch(batchIdx); batchIdx=0; }
                 }
             }
 
@@ -451,6 +520,7 @@ namespace Barnacle.Barnacles
                 d.Position += d.Velocity * dt;
                 d.Rotation = Quaternion.Normalize(Quaternion.Euler(300f * dt, 420f * dt, 220f * dt) * d.Rotation);
 
+                if ((d.Position-view).sqrMagnitude > 115*115) continue;
                 _batchMatrices[batchIdx] = Matrix4x4.TRS(d.Position, d.Rotation, new Vector3(d.Scale, d.Scale, d.Scale));
                 _batchColors[batchIdx] = d.Color;
                 batchIdx++;
@@ -642,6 +712,7 @@ namespace Barnacle.Barnacles
             if (_mesh != null) Destroy(_mesh);
             if (_material != null) Destroy(_material);
             if (_popClip != null) Destroy(_popClip);
+            if (_contactClip != null) Destroy(_contactClip);
             if (_pearlClip != null) Destroy(_pearlClip);
             if (_pickupBlipClip != null) Destroy(_pickupBlipClip);
             if (_sellCoinClip != null) Destroy(_sellCoinClip);

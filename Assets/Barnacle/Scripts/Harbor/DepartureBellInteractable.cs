@@ -18,7 +18,7 @@ namespace Barnacle.Harbor
         [SerializeField] private HarborBayDirector bayDirector;
         [SerializeField] private HarborEconomyManager economy;
 
-        private Vector3 _baseScale = Vector3.one;
+        private GameObject _bellModel;
 
         public bool IsPlayerInRange { get; private set; }
         public bool HasClearedShipReady => bayDirector != null && bayDirector.TryGetClearedBayReadyForDeparture(out _, out _);
@@ -33,23 +33,15 @@ namespace Barnacle.Harbor
 
         private void Start()
         {
-            if (bellBeaconVisual != null) _baseScale = bellBeaconVisual.localScale;
+            if (bellBeaconVisual != null) bellBeaconVisual.gameObject.SetActive(false);
+            _bellModel = HarborPropModel.CreateBell(transform);
         }
+
+        private void OnDestroy() => HarborPropModel.Release(_bellModel);
 
         private void Update()
         {
             bool ready = HasClearedShipReady;
-            if (bellBeaconVisual != null)
-            {
-                bellBeaconVisual.gameObject.SetActive(ready);
-                if (ready)
-                {
-                    float pulse = 1f + 0.16f * Mathf.Sin(Time.time * 6f);
-                    bellBeaconVisual.localScale = _baseScale * pulse;
-                    bellBeaconVisual.Rotate(Vector3.up, 70f * Time.deltaTime, Space.Self);
-                }
-            }
-
             if (!ready || playerTransform == null || economy == null || economy.IsShopOpen || economy.IsCutscenePlaying)
             {
                 IsPlayerInRange = false;

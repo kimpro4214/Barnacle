@@ -23,7 +23,7 @@ namespace Barnacle.Harbor
         [SerializeField] private BarnaclePickupSystem pickupSystem;
         [SerializeField] private Transform visualSpin;
 
-        private Mesh _shell;
+        private GameObject _model;
         private bool _collected;
         private Vector3 _baseLocalPos;
 
@@ -48,24 +48,10 @@ namespace Barnacle.Harbor
         {
             if (visualSpin == null) return;
             _baseLocalPos = visualSpin.localPosition;
-            var body = visualSpin.GetComponentInChildren<MeshFilter>();
-            if (body == null) return;
-            _shell = BarnacleMeshGenerator.CreateLowPolyBarnacleMesh();
-            body.sharedMesh = _shell;
-            body.transform.localScale = Vector3.one * .84f;
-            if (visualSpin.childCount > 1)
-            {
-                var crest = visualSpin.GetChild(1);
-                crest.localScale = new Vector3(.29f, .035f, .29f);
-                crest.localRotation = Quaternion.Euler(0,45,0);
-                crest.localPosition = Vector3.up * -.055f;
-            }
+            _model = HarborPropModel.Replace(visualSpin, HarborPropModel.Kind.Trophy);
         }
 
-        private void OnDestroy()
-        {
-            if (_shell != null) Destroy(_shell);
-        }
+        private void OnDestroy() => HarborPropModel.Release(_model);
 
         private void Update()
         {

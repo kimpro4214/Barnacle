@@ -19,17 +19,17 @@ MonoBehaviour:
     Patches: 2600
     Layers: 1
   - Berths: 1
-    Patches: 5200
-    Layers: 2
-  - Berths: 16
-    Patches: 9500
-    Layers: 180
-  - Berths: 24
-    Patches: 14500
-    Layers: 224
-  - Berths: 30
-    Patches: 18500
-    Layers: 252
-  - Berths: 32
-    Patches: 26000
-    Layers: 252
+    Patches: 22000
+    Layers: 1
+  - Berths: 40
+    Patches: 38000
+    Layers: 1
+  - Berths: 58
+    Patches: 50000
+    Layers: 1
+  - Berths: 72
+    Patches: 78000
+    Layers: 1
+  - Berths: 88
+    Patches: 105000
+    Layers: 1

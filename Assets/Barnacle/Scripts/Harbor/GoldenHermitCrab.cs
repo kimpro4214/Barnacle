@@ -27,6 +27,7 @@ namespace Barnacle.Harbor
         [SerializeField] private BarnaclePickupSystem pickupSystem;
         [SerializeField] private GameObject visualRoot;
 
+        private GameObject _model;
         private Vector3 _homePos;
         private Vector3 _wanderDir;
         private float _wanderTimer;
@@ -51,9 +52,12 @@ namespace Barnacle.Harbor
 
         private void Start()
         {
+            if (visualRoot != null) _model = HarborPropModel.Replace(visualRoot.transform, HarborPropModel.Kind.Crab);
             _homePos = transform.position;
             _wanderDir = Vector3.forward;
         }
+
+        private void OnDestroy() => HarborPropModel.Release(_model);
 
         private void Update()
         {
